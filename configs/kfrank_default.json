@@ -1,5 +1,7 @@
 {
+  "schema": "kfrank-paper-configuration/v1",
   "method": "KFRank",
+  "version": "1.0.0",
   "core_variant": "KFRank-core",
   "metrics": [
     "AUC",
@@ -8,6 +10,27 @@
     "Recall20LOC",
     "Effort20Recall"
   ],
+  "fuzzy_evidence": {
+    "membership_quantiles": [0.25, 0.5, 0.75],
+    "trust_quantiles": [0.1, 0.5]
+  },
+  "interventions": {
+    "module_A": {
+      "logit_residual_cap": 0.2,
+      "gamma": 0.25,
+      "activation_quantile": null
+    },
+    "module_B": {
+      "direction": "positive",
+      "boundary_half_width": 0.05,
+      "source_quantile": 0.8
+    },
+    "module_C": {
+      "max_actions_per_file": 1,
+      "positive_utility_fraction": 0.2,
+      "selection": "nearest_boundary"
+    }
+  },
   "routing": {
     "quantile_grid": [0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.925, 0.95, 0.975],
     "source_feasibility_tolerance": -0.001

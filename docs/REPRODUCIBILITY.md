@@ -5,6 +5,11 @@ raw benchmark data, trained weights, intermediate predictions, and paper
 result tables. Reproduction therefore starts from a locally obtained copy of
 the benchmark.
 
+The manuscript implementation is frozen at tag `v1.0.0`. The corresponding
+global fuzzy-evidence, intervention, and routing settings are recorded in
+`configs/kfrank_default.json`; fold-specific quantities are recalibrated from
+the source side of each outer-target-excluded fold.
+
 ## 1. Environment
 
 ```bash

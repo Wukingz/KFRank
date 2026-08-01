@@ -6,6 +6,10 @@ localization. It integrates graph-sequential source-code representation,
 source-calibrated fuzzy evidence, metric-aligned output interventions, and
 branch-wise risk control in one method.
 
+The implementation used by the manuscript is frozen as
+[`v1.0.0`](https://github.com/Wukingz/KFRank/tree/v1.0.0). Its complete default
+method settings are recorded in [`configs/kfrank_default.json`](configs/kfrank_default.json).
+
 This repository contains source code only. It does **not** distribute the
 paper's task-level predictions, metric tables, frozen outputs, raw benchmark,
 or model checkpoints.
@@ -106,7 +110,7 @@ The manuscript is in preparation. Until its final bibliographic record is
 available, please cite:
 
 ```text
-KFRank: https://github.com/Wukingz/KFRank
+KFRank v1.0.0: https://github.com/Wukingz/KFRank/tree/v1.0.0
 ```
 
 ## License
