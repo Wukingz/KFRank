@@ -1,118 +1,76 @@
 # KFRank
 
-KFRank is a unified source-calibrated fuzzy decision-and-ranking architecture
-for cross-project file-level defect prediction and line-level defect
-localization. It integrates graph-sequential source-code representation,
-source-calibrated fuzzy evidence, metric-aligned output interventions, and
-branch-wise risk control in one method.
+KFRank connects graph–sequential code representations to inspectable fuzzy
+evidence, separate file outputs, and reinforced within-file priorities.
+The current development implementation corresponds to
+**KFRank-evidence-anchor-v1** in the revised manuscript.
 
-The implementation used by the manuscript is frozen as
-[`v1.0.0`](https://github.com/Wukingz/KFRank/tree/v1.0.0). Its complete default
-method settings are recorded in [`configs/kfrank_default.json`](configs/kfrank_default.json).
+The historical `v1.0.0` tag contains a different controller architecture.
+It is preserved for provenance and does not reproduce the revised method.
+This development revision is `2.0.0.dev0`; it is not a tagged stable release.
 
-This repository contains source code only. It does **not** distribute the
-paper's task-level predictions, metric tables, frozen outputs, raw benchmark,
-or model checkpoints.
+## Current method
 
-## Architecture
+1. Contextual representation supplies initial file and line predictions.
+2. Seven fixed fuzzy rules combine prediction and local code evidence.
+3. Source-fitted memberships feed separate file discrimination and
+   classification anchors and a structural line-utility estimator.
+4. A fixed 0.30 reinforcement forms the final line ordering. Line inference
+   uses the initial file probability >= 0.5, never the target defect label.
 
-1. **Graph-sequential representation:** CodeBERT line embeddings are enriched
-   by a Bi-GRU and a multi-relational GGNN over control- and data-flow edges.
-2. **Fuzzy evidence modeling:** source-project observations calibrate fuzzy
-   reliability, uncertainty, and action-utility evidence.
-3. **Metric-aligned intervention:** separate file and line actions support
-   discrimination, fixed-budget recall, and inspection effort.
-4. **Branch-wise risk control:** a label-free trust envelope selects the
-   conservative or high-trust route without target labels or project-specific
-   constants.
+No residual A/B adjustment, C exchange, branch routing, fallback, or earn-back
+is used by the current API. Historical experiment modules have been removed
+from the active source tree; see [migration notes](docs/MIGRATION.md).
 
-## Repository layout
-
-```text
-src/kfrank/
-  representation/  CodeBERT, Bi-GRU, MR-GGNN, file and line prediction
-  fuzzy/           fuzzy calibration, rule utility, residual experts, ranking
-  intervention/    exact file/line actions and sparse boundary intervention
-  controller.py    source-calibrated branch-wise risk control
-scripts/
-  run_kfrank.py    command-line entry point for the final controller
-configs/
-  kfrank_default.json
-tests/             synthetic protocol and neural-model smoke tests
-docs/              architecture and reproduction instructions
-```
-
-## Installation
-
-Python 3.10 or later is recommended.
+## Install and test
 
 ```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-# Linux/macOS: source .venv/bin/activate
-python -m pip install -e ".[full,test]"
-pytest -q
+python -m pip install -e ".[test]"
+python -m pytest -q
+python scripts/run_kfrank.py --help
 ```
 
-The base installation supports the final controller. The `full` extra adds the
-fuzzy and graph-sequential dependencies required by the complete pipeline.
-
-## Reproduction workflow
-
-Prepare the benchmark and run the graph-sequential stage:
+Install `.[full,test]` when running the separate representation code as well.
+The fitting and prediction interface uses prepared numeric descriptors:
 
 ```bash
-python -m kfrank.representation.preprocess
-python -m kfrank.representation.train --help
-python -m kfrank.representation.predict_cross --help
+python scripts/run_kfrank.py fit --file-training file_source.npz --line-training line_source.npz --outer-target camel --model models/camel.joblib
+python scripts/run_kfrank.py predict --model models/camel.joblib --inputs target_inputs.npz --output outputs/target_predictions.npz
 ```
 
-Construct the fuzzy evidence and metric-aligned interventions with the modules
-under `kfrank.fuzzy` and `kfrank.intervention`, then apply the final controller:
+The training API excludes the outer project in both source and target roles
+before membership/model fitting. The prediction schema rejects annotation
+fields. A file classification decision uses the classification anchor, not
+the continuous discrimination score.
 
-```bash
-python scripts/run_kfrank.py \
-  --intervened path/to/intervened_release_metrics.csv \
-  --reference path/to/reference_release_metrics.csv \
-  --routes path/to/unlabeled_routes.csv \
-  --output-dir outputs/kfrank
-```
+## Scope and reproducibility
 
-Input schemas, directory conventions, and stage ordering are documented in
-[docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md). No paper-result files are
-required by the implementation.
+This source-only repository does not include the benchmark, embeddings,
+checkpoints, prepared feature pools, or paper prediction archives.
+The CLI is an evidence-stage interface, not a one-command raw-Java-to-paper
+reproduction. See [schemas and exact sampling requirements](docs/REPRODUCIBILITY.md).
+The representation training script retains its historical edge-type collapse;
+the provenance of the archived paper checkpoints must be checked separately.
+Do not infer distinct-relation gains from the presence of a multi-relation
+model class.
 
-## Python API
+The nine-project benchmark informed architecture selection; independent
+post-selection validation is pending. The manuscript reports conditional
+line inspection metrics, not end-to-end defect coverage across every file.
 
-```python
-from pathlib import Path
-from kfrank import run_kfrank_from_files
+## Layout
 
-paths = run_kfrank_from_files(
-    intervened_path=Path("intervened.csv"),
-    reference_path=Path("reference.csv"),
-    routes_path=Path("routes.csv"),
-    output_dir=Path("outputs/kfrank"),
-    core_variant="KFRank-core",
-)
-```
+- `src/kfrank/evidence.py`: fixed fuzzy risk, dual file anchors, final API.
+- `src/kfrank/fuzzy/`: membership and structural descriptor utilities.
+- `src/kfrank/representation/`: graph–sequential model and historical scripts.
+- `scripts/run_kfrank.py`: fit/predict CLI for prepared arrays.
+- `configs/kfrank_default.json`: descriptive manifest of fixed settings.
+- `tests/`: exclusion, inference, serialization and model checks.
 
-## Data availability
-
-Users must obtain the underlying benchmark in accordance with its original
-terms. The expected local layout is described in the reproduction guide. Raw
-source files, derived embeddings, PDGs, predictions, and paper results are
-intentionally excluded from Git.
-
-## Citation
-
-The manuscript is in preparation. Until its final bibliographic record is
-available, please cite:
-
-```text
-KFRank v1.0.0: https://github.com/Wukingz/KFRank/tree/v1.0.0
-```
+The configuration JSON records the fixed implementation; the CLI does not
+offer an unvalidated parameter-search mode. Cite the actual commit used,
+rather than the historical v1.0.0 tag, for experiments with this revision.
 
 ## License
 
-KFRank is released under the [MIT License](LICENSE).
+[MIT](LICENSE). Obtain benchmark and pretrained assets under their own terms.

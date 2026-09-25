@@ -1,57 +1,42 @@
 #!/usr/bin/env python3
-"""Run KFRank's final branch-wise controller on user-supplied stage outputs."""
-
-from __future__ import annotations
-
+"""Fit prepared source pools or predict with the final KFRank evidence model."""
 import argparse
 import json
 from pathlib import Path
+import joblib
+import numpy as np
+from kfrank import KFRank
 
-from kfrank import run_kfrank_from_files
+def arrays(path):
+    with np.load(path, allow_pickle=False) as z: return {k:z[k] for k in z.files}
 
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    sub=parser.add_subparsers(dest="command",required=True)
+    fit=sub.add_parser("fit",help="Fit prepared source pools with outer-target exclusion")
+    fit.add_argument("--file-training",type=Path,required=True)
+    fit.add_argument("--line-training",type=Path,required=True)
+    fit.add_argument("--outer-target",required=True)
+    fit.add_argument("--model",type=Path,required=True)
+    predict=sub.add_parser("predict",help="Predict from label-free descriptors")
+    predict.add_argument("--model",type=Path,required=True,help="Trusted local joblib bundle only")
+    predict.add_argument("--inputs",type=Path,required=True)
+    predict.add_argument("--output",type=Path,required=True)
+    args=parser.parse_args()
+    if args.command=="fit":
+        if args.model.exists():raise FileExistsError(args.model)
+        model=KFRank().fit(arrays(args.file_training),arrays(args.line_training),args.outer_target)
+        args.model.parent.mkdir(parents=True,exist_ok=True)
+        joblib.dump(model,args.model)
+        args.model.with_suffix(".audit.json").write_text(json.dumps(model.fit_audit,indent=2))
+        print(json.dumps(model.fit_audit,indent=2))
+    else:
+        if args.output.exists():raise FileExistsError(args.output)
+        model=joblib.load(args.model)
+        if not isinstance(model,KFRank):raise TypeError("Expected an evidence-anchor KFRank model")
+        output=model.predict(arrays(args.inputs))
+        args.output.parent.mkdir(parents=True,exist_ok=True)
+        with args.output.open("wb") as f:np.savez_compressed(f,**output)
+        print(str(args.output))
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Apply source-calibrated branch-wise KFRank control."
-    )
-    parser.add_argument("--intervened", type=Path, required=True)
-    parser.add_argument("--reference", type=Path, required=True)
-    parser.add_argument("--routes", type=Path, required=True)
-    parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument(
-        "--config",
-        type=Path,
-        default=Path(__file__).resolve().parents[1]
-        / "configs"
-        / "kfrank_default.json",
-    )
-    parser.add_argument(
-        "--projects",
-        help="Comma-separated target projects; inferred from input when omitted.",
-    )
-    parser.add_argument("--core-variant", default=None)
-    args = parser.parse_args()
-
-    config = json.loads(args.config.read_text(encoding="utf-8"))
-    projects = (
-        tuple(value.strip() for value in args.projects.split(",") if value.strip())
-        if args.projects
-        else None
-    )
-    paths = run_kfrank_from_files(
-        intervened_path=args.intervened,
-        reference_path=args.reference,
-        routes_path=args.routes,
-        output_dir=args.output_dir,
-        core_variant=args.core_variant or config["core_variant"],
-        projects=projects,
-        quantile_grid=config["routing"]["quantile_grid"],
-        source_feasibility_tolerance=config["routing"][
-            "source_feasibility_tolerance"
-        ],
-    )
-    print(json.dumps({name: str(path) for name, path in paths.items()}, indent=2))
-
-
-if __name__ == "__main__":
-    main()
+if __name__=="__main__":main()

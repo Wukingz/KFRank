@@ -1,47 +1,35 @@
-# KFRank architecture
+# Current architecture
 
-KFRank is exposed as one integrated method, not as a neural predictor followed
-by an unrelated post-processing utility. Its learned representations, fuzzy
-evidence channel, metric-aligned decisions, and risk controller serve the same
-file-discrimination and line-localization objectives.
+Method ID: `KFRank-evidence-anchor-v1`.
 
-## 1. Graph-sequential representation
+The shared code representation combines semantic embeddings, sequential
+context and supplied graph context. File and line predictions supply evidence
+to the remaining stages. See the checkpoint-provenance caveat in README.
 
-Each source file is represented as a sequence of line embeddings. A
-bidirectional GRU models lexical and sequential context, while a
-multi-relational gated graph neural network propagates control-flow and
-data-flow information. A learned gate fuses the two contextual views. The
-result supports an attention-pooled file score and a line-wise ranking score.
+`primary_fuzzy_risk` implements the seven fixed rules and returns both primary
+risk and rule activations. Input order is normalized base risk, file risk,
+neighborhood risk, lexical complexity, control cue, suspicious cue, non-code
+cue. Each input lies in [0,1]. Normalization and descriptor construction must
+not use target labels.
 
-The implementation is under `src/kfrank/representation`.
+The file risk anchor uses quantile3 memberships, balanced logistic regression
+with C=0.03, seed 2001 and blend 0.30. The class anchor uses C=0.10, seed 2002,
+blend 0.50 and threshold 0.50. Both fit 20 descriptors expanded to 60 values.
 
-## 2. Source-calibrated fuzzy evidence
+The line model fits 55 descriptors expanded to 165 values. Histogram gradient
+boosting uses learning rate 0.06, up to 100 iterations, 31 leaves, minimum
+leaf size 25, L2=0.30, validation fraction 0.10, and patience 10. Class-balanced
+weights multiply missed positives by 10, positives inside the initial top-20%
+region by 2, and negatives inside that region by 4.
 
-KFRank derives source-side evidence variables and calibrates fuzzy membership
-functions within each leave-one-project-out fold. The evidence channel makes
-the transition from continuous reliability cues to bounded actions explicit.
-No label from the held-out target project is available during calibration.
+Let R be a stable descending within-file rank percentile. The final score is
+`0.70*R(fuzzy risk) + 0.30*max(R(fuzzy risk), R(utility))`.
+The operation order is retained to reproduce floating-point tie behavior.
+The model adds nonnegative score reinforcement, then sorts all lines; it does
+not exchange a chosen pair. Original row order resolves ties.
 
-## 3. Metric-aligned output intervention
-
-File and line outputs are treated as distinct but coupled decision branches.
-File actions support ranking and threshold-sensitive discrimination, whereas
-line actions support fixed-budget recall and inspection effort. Conservative
-bounds and utility-aware rules prevent the same action from being assumed
-beneficial for every metric.
-
-## 4. Branch-wise risk control
-
-The final controller first tests whether an unlabeled target lies within the
-source-calibrated trust envelope. Inside-envelope tasks retain the KFRank core
-output. Outside-envelope tasks use conservative recovery for both branches;
-the line branch may retain the intervention only when its release trust exceeds
-a source-only high-confidence threshold. File and line decisions are therefore
-decoupled where their empirical risk differs.
-
-`src/kfrank/controller.py` is the clean public implementation of this final
-stage. It does not inspect target labels, target project names, filenames, or
-target-specific constants when selecting a route.
-
-The supporting fuzzy components are under `src/kfrank/fuzzy`, and the exact
-metric-aligned action operators are under `src/kfrank/intervention`.
+The initial file probability defines inference eligibility. Every eligible
+file receives a line ordering before evaluation reads annotations. Separate
+file outputs remain available for all files. Membership states and score
+increments are inspectable quantities, not a complete attribution of the
+tree estimator or a causal explanation of defects.

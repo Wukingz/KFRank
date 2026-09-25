@@ -9,7 +9,7 @@ import numpy as np
 from sklearn.ensemble import HistGradientBoostingClassifier
 
 from .fuzzifier import QuantileFuzzifier
-from .line_pairwise_ranker import rank_percentile
+from .ranking import rank_percentile
 
 
 def protected_grouped_indices(

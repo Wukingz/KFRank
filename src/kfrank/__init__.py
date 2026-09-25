@@ -1,6 +1,6 @@
 """KFRank: source-calibrated fuzzy decision and ranking."""
 
-from .controller import KFRankController, run_kfrank_from_files
+from .evidence import KFRank, primary_fuzzy_risk
 
-__all__ = ["KFRankController", "run_kfrank_from_files"]
-__version__ = "1.0.0"
+__all__ = ["KFRank", "primary_fuzzy_risk"]
+__version__ = "2.0.0.dev0"

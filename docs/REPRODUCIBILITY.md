@@ -1,101 +1,86 @@
-# Reproducing KFRank from source
+# Evidence-stage reproduction
 
-This repository provides the complete implementation but intentionally omits
-raw benchmark data, trained weights, intermediate predictions, and paper
-result tables. Reproduction therefore starts from a locally obtained copy of
-the benchmark.
+This repository exposes fitting and inference for prepared feature arrays.
+It does not distribute paper checkpoints, data, feature caches or predictions,
+and it does not claim a complete automated raw-data reproduction workflow.
 
-The manuscript implementation is frozen at tag `v1.0.0`. The corresponding
-global fuzzy-evidence, intervention, and routing settings are recorded in
-`configs/kfrank_default.json`; fold-specific quantities are recalibrated from
-the source side of each outer-target-excluded fold.
+## Environment
 
-## 1. Environment
+The audited evidence runs used Python 3.12.14, NumPy 2.4.4, pandas 3.0.2 and
+scikit-learn 1.8.0. Package minimum versions permit use of the API but are not
+a guarantee of bitwise reproduction. Neural checkpoint provenance is separate.
 
-```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-# Linux/macOS: source .venv/bin/activate
-python -m pip install -e ".[full,test]"
-pytest -q
-```
+## Training NPZs
 
-For GPU execution, install the PyTorch build appropriate for the local CUDA
-runtime before installing KFRank.
+Both `file_source.npz` and `line_source.npz` contain:
 
-## 2. Data layout
+- `x`: finite float32 [N,20] for files or [N,55] for lines;
+- `labels`: binary [N];
+- `source_projects`, `target_projects`: Unicode [N], aligned task roles.
 
-The graph-sequential loaders expect the following structure by default:
+Feature order is `fuzzy.schema.FEATURE_FIELDS` for files and
+`fuzzy.structural_line_features.STRUCTURAL_MODEL_FIELDS` for lines. The latter
+module builds structural descriptors from prediction/code rows. Primary risk
+is exposed in `kfrank.primary_fuzzy_risk`. The caller must prepare the full
+descriptor pools and preserve their identities and ordering. Object arrays
+are rejected by the CLI loader.
 
-```text
-datasets/
-  preprocessed_data/
-    <release>.csv
-  sourcecode/
-    <project>/<release>/
-      <file>_pdg.txt
-      <file>_label.txt
-```
+The API filters the outer target in both task roles before fitting. Supply
+already sampled source pools to reproduce the manuscript: at most 12,000
+file rows per permitted target-role project, sampled proportionally by class;
+at most 2,000 line rows per permitted directed task, reserving up to half for
+positives and filling the remaining capacity from negatives (or positives
+when negatives are insufficient). Preserve all rows when below the cap.
+Source observations include all prediction-positive files, not only genuinely
+defective ones. Filtering source pools must precede source-fitted preprocessing.
 
-Each preprocessed row represents one source line and supplies its filename,
-line text, file label, and line label. PDG files contain typed control-flow and
-data-flow edges aligned with the source-line order.
+File sampling uses seed `101 + index` in the original alphabetic nine-project
+order, sorted selected row indices, and pooled project order. Line sampling
+uses `int(sha256(f"{target}:{record_index}:repair").hexdigest()[:8],16)`;
+`record_index` is the original manifest index, not renumbered after exclusion.
+The retained rows preserve manifest task order and sorted within-task indices.
+The line model uses the same hash construction with index 101. Reordering a
+pool may change its early-stopping split. Sampling is a preparation step,
+not silently applied again by the fit CLI.
 
-## 3. Graph-sequential representation
+## Label-free prediction NPZ
 
-The modules under `src/kfrank/representation` are the integrated version of
-the original multi-relational graph neural network with sequential context
-fusion:
+Exactly these seven fields are accepted:
 
-- `preprocess.py`: source-line preprocessing;
-- `extract_pdg.py` and `convert_pdg.py`: PDG extraction and conversion;
-- `model.py`: Bi-GRU/MR-GGNN fusion with file and line heads;
-- `train.py`: joint training;
-- `predict_cross.py` and `predict_within.py`: prediction generation.
+- `file_x`: [F,20], same file feature order;
+- `file_base`: [F] initial probabilities in [0,1];
+- `file_names`: unique Unicode [F];
+- `line_x`: [L,55], structural feature order;
+- `fuzzy_scores`: [L], primary fuzzy risk at original precision;
+- `line_file_indices`: integer [L], indices into file arrays;
+- `line_numbers`: integer [L], source line identity within a file.
 
-Use each module's `--help` output for run-specific arguments. CodeBERT assets
-may be supplied through a local Hugging Face cache in offline environments.
+Supply all evaluated lines for each file passing the initial probability gate.
+Do not filter using target labels. Input order resolves ties; sort/order rows
+as in the recorded prediction manifest. Negative-gate files may have no line
+rows. Extra fields, including labels, are rejected. The CLI needs a trusted
+local model saved by this version; joblib must not load untrusted objects.
 
-## 4. Fuzzy evidence and intervention
+Outputs contain the two file scores, binary decisions, prediction-defined gate,
+line scores and ranks, utility and reinforcement. Non-inferred line ranks are
+0 and their numeric score fields are NaN. These are exclusion markers, not
+valid ranking scores. An eligible file lacking line inputs raises an error.
 
-`src/kfrank/fuzzy` contains the source-calibrated fuzzifiers, interval type-2
-representations, rule utilities, file experts, residual line models, and
-budget-aware ranking components. `src/kfrank/intervention` contains the exact
-file/line action operators and sparse boundary-action selection used by the
-final architecture.
+## Evaluation
 
-All calibration must be performed inside the source side of each
-leave-one-project-out fold. Target labels must remain unavailable until final
-evaluation.
+Evaluate annotations separately after producing outputs. File AUC uses the
+risk score; BA/MCC use `file_decisions`. Line metrics use only eligible files
+with at least one annotated defective line. R20 counts defects within
+ceil(0.2*LOC); E20 is the rank of the ceil(0.2*defects)-th defect divided by LOC.
+Average line metrics over files, then tasks within a project, then equally
+across projects. Architecture selection used the development benchmark; do
+not describe it as independent post-selection evaluation.
 
-## 5. Final branch-wise control
+## Historical representation code
 
-The controller expects three aligned CSVs identified by `target` and
-`release_key`:
-
-- **intervened:** `variant` plus `AUC`, `BA`, `MCC`, `Recall20LOC`, and
-  `Effort20Recall` for the metric-aligned KFRank core;
-- **reference:** the same five metric columns for the conservative route;
-- **routes:** `project_enabled` and label-free `release_trust` evidence.
-
-Run:
-
-```bash
-python scripts/run_kfrank.py \
-  --intervened path/to/intervened.csv \
-  --reference path/to/reference.csv \
-  --routes path/to/routes.csv \
-  --output-dir outputs/kfrank \
-  --core-variant KFRank-core
-```
-
-The output directory contains release-level decisions, project-level means,
-and a JSON record of fold calibration. The implementation checks identity
-alignment and duplicate keys but imposes no fixed project or task count.
-
-## 6. Determinism
-
-The controller and exact action operators are deterministic for fixed inputs.
-Neural retraining can vary with the accelerator, CUDA/cuDNN, PyTorch version,
-and nondeterministic kernels. Record software versions, seeds, data manifests,
-and checkpoint hashes for every full reproduction run.
+The representation scripts retain the existing edge-type collapse in
+`representation/train.py`. Their model can accept relation types, but this
+does not verify the relation encoding used in archived checkpoints. Record
+actual training commands, edge conventions, environment and checkpoint hashes
+before claiming a fully reproduced neural stage. This revision does not
+retrain or rewrite the archived base predictions.
