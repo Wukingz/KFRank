@@ -45,6 +45,11 @@ the continuous discrimination score.
 
 ## Scope and reproducibility
 
+The [descriptor reference](docs/DESCRIPTORS.md) defines the 55 line inputs
+and 20 file inputs in model order. Download the
+[line dictionary](docs/descriptors/line_descriptors.csv) or
+[file dictionary](docs/descriptors/file_descriptors.csv) to check column order.
+
 This source-only repository does not include the benchmark, embeddings,
 checkpoints, prepared feature pools, or paper prediction archives.
 The CLI is an evidence-stage interface, not a one-command raw-Java-to-paper

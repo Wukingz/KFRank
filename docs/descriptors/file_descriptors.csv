@@ -1,0 +1,21 @@
+id,column_index,input_field,group,inputs,definition,value_range,convention
+F01,0,original-prediction-prob,Probability and file size,Initial file probability,p from the first row of the file.,"[0,1]",Use the initial prediction before refinement.
+F02,1,loc,Probability and file size,File rows,"n, the number of evaluated rows in the file.",integer >= 1,Keep the raw count. Exclude empty groups.
+F03,2,top1-line-risk,Risk distribution and code context,L03,"Maximum r, where r = minmax(m) within the file.","[0,1]",Use 0.5 for a near-constant vector.
+F04,3,top5-line-risk-mean,Risk distribution and code context,"L03, F02","Mean of the largest min(5, n) values of r.","[0,1]",Use all rows when n < 5.
+F05,4,top10-line-risk-mean,Risk distribution and code context,"L03, F02","Mean of the largest min(10, n) values of r.","[0,1]",Use all rows when n < 10.
+F06,5,high-risk-line-ratio,Risk distribution and code context,"L03, F02",Fraction of rows with r >= 0.80.,"[0,1]",Inclusive threshold. F07 includes the rows counted by F06.
+F07,6,medium-risk-line-ratio,Risk distribution and code context,"L03, F02",Fraction of rows with r >= 0.50.,"[0,1]",Inclusive threshold. F07 includes the rows counted by F06.
+F08,7,risk-concentration,Risk distribution and code context,"L03, F02","Sum of the largest min(5, n) values of r divided by sum(r).","[0,1]",Return 0 if sum(r) <= 1e-12.
+F09,8,control-risk-density,Risk distribution and code context,"L03, source text","sum(r times L07) / sum(r), recomputing L07 from text.","[0,1]",Return 0 if sum(r) <= 1e-12.
+F10,9,suspicious-risk-density,Risk distribution and code context,"L03, source text","sum(r times L08) / sum(r), recomputing L08 from text.","[0,1]",Return 0 if sum(r) <= 1e-12.
+F11,10,non-code-high-risk-ratio,Risk distribution and code context,"L03, source text",Mean of the L09 flags among rows with r >= 0.80.,"[0,1]",Recompute flags from text. Return 0 for an empty subset.
+F12,11,loc-score,Derived file evidence,F02,C(ln(1 + n) / ln(2001)).,"[0,1]","Saturates at 2,000 rows."
+F13,12,uncertainty-score,Derived file evidence,F01,1 - abs(2p - 1).,"[0,1]",Maximum at p = 0.5.
+F14,13,risk-entropy,Derived file evidence,"F06, F07","C(-sum(v log_3(v))) over F06, F07 and max(0, 1 - F06 - F07).","[0,1]",Skip values <= 1e-12. The two threshold fractions overlap.
+F15,14,top-risk-gap,Derived file evidence,"F03, F04",C(F03 - F04).,"[0,1]",Use the shared conventions in DESCRIPTORS.md.
+F16,15,top10-risk-coverage,Derived file evidence,"F02, F05","C(F05 min(10, n) / n).","[0,1]",The denominator is the full file length.
+F17,16,file-uncertainty-band-ratio,Derived file evidence,F13,C(F13).,"[0,1]",Retain this second uncertainty coordinate.
+F18,17,non-code-risk-conflict,Derived file evidence,"F03, F04, F11","C(F11 max(F03, F04)).","[0,1]",Compute the product even when it equals F11.
+F19,18,control-suspicious-balance,Derived file evidence,"F09, F10",C(1 - abs(F09 - F10)).,"[0,1]",Use the shared conventions in DESCRIPTORS.md.
+F20,19,project-risk-shift-score,Derived file evidence,"F01, F04",C(abs(p - F04)).,"[0,1]",Uses only the current file.

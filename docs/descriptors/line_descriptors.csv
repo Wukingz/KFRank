@@ -1,0 +1,56 @@
+id,column_index,input_field,group,inputs,definition,value_range,convention
+L01,0,base-risk-normalized,"Risk, position and inspection budget",Initial line scores,b = minmax(initial line score) within the file.,"[0,1]",Use 0.5 for a near-constant vector.
+L02,1,fuzzy-score,"Risk, position and inspection budget","L01, L04-L09",q = (0.60 b + sum(w_j a_j v_j)) / (0.60 + sum(w_j a_j)).,"[0,1]","Use the seven rule activations, weights and consequents in DESCRIPTORS.md. The prior keeps the denominator positive."
+L03,2,final-line-risk,"Risk, position and inspection budget","L01, L02",m = 0.70 b + 0.30 q.,"[0,1]",Compute before rounding or rank reinforcement.
+L04,3,file-risk-score,"Risk, position and inspection budget",Initial file probability,"p, shared by all rows in the file.","[0,1]",Read the first file row when constructing risk inputs.
+L05,4,neighbor-risk-score,"Risk, position and inspection budget","L01, row order",Mean b among other rows within two positions.,"[0,1]",Use b itself for an isolated row.
+L06,5,complexity-score,"Risk, position and inspection budget",Source text,0.35 C(length/120) + 0.25 C(tokens/24) + 0.25 C(operators/7) + 0.15 C(openers/6).,"[0,1]","Count opening parentheses, square brackets and braces. Blank text gives 0."
+L07,6,control-score,"Risk, position and inspection budget",Source text,1 if CONTROL_RE in line_features matches.,"{0,1}",Case sensitive. Includes throws.
+L08,7,suspicious-score,"Risk, position and inspection budget",Source text,C(count(SUSPICIOUS_RE)/3).,"[0,1]",Case insensitive.
+L09,8,non-code-score,"Risk, position and inspection budget",Source text,"1 for blank text, comment prefixes, package or import directives, or a delimiter-only form.","{0,1}",Use the exact forms listed in DESCRIPTORS.md.
+L10,9,line-position-score,"Risk, position and inspection budget","Row order, n","i / max(n - 1, 1), with zero-based row position i.","[0,1]",A singleton has position 0.
+L11,10,file-loc-score,"Risk, position and inspection budget",n,C(n/500).,"[0,1]",Saturates at 500 rows.
+L12,11,attention-rank-score,"Risk, position and inspection budget","L01, row order","1 - (rank - 1) / max(n - 1, 1).","[0,1]","Stable descending order of b, starting at rank 1. A singleton scores 1."
+L13,12,top20loc-indicator,"Risk, position and inspection budget","L01, row order, n",1 if rank <= ceil(0.20 n).,"{0,1}",Use the same stable order as L12.
+L14,13,lexical-bug-token-score,Lexical and statement cues,Source text,C(count(BUG_TOKEN_RE)/2).,"[0,1]",Count non-overlapping matches in stripped text. Blank text gives 0.
+L15,14,exception-error-score,Lexical and statement cues,Source text,C(count(EXCEPTION_ERROR_RE)/2).,"[0,1]",Count non-overlapping matches in stripped text. Blank text gives 0.
+L16,15,null-boundary-score,Lexical and statement cues,Source text,C(count(NULL_BOUNDARY_RE)/3).,"[0,1]",Count non-overlapping matches in stripped text. Blank text gives 0.
+L17,16,api-call-score,Lexical and statement cues,Source text,C(count(API_CALL_RE)/4).,"[0,1]",Count non-overlapping matches in stripped text. Blank text gives 0.
+L18,17,assignment-score,Lexical and statement cues,Source text,C(count(ASSIGNMENT_RE)/3).,"[0,1]",Count non-overlapping matches in stripped text. Blank text gives 0.
+L19,18,branch-condition-score,Lexical and statement cues,Source text,C(count(BRANCH_RE)/2).,"[0,1]",Count non-overlapping matches in stripped text. Blank text gives 0.
+L20,19,loop-score,Lexical and statement cues,Source text,C(count(LOOP_RE)/2).,"[0,1]",Count non-overlapping matches in stripped text. Blank text gives 0.
+L21,20,return-throw-score,Lexical and statement cues,Source text,C(count(RETURN_THROW_RE)/2).,"[0,1]",Count non-overlapping matches in stripped text. Blank text gives 0.
+L22,21,comment-blank-penalty,Lexical and statement cues,Source text,1 for a blank line or a comment prefix.,"{0,1}",Test the stripped prefix only.
+L23,22,punctuation-density-score,Lexical and statement cues,Source text,"C(count(PUNCTUATION_RE) / max(tokens, 1)).","[0,1]",Count tokens with TOKEN_RE. Blank text gives 0.
+L24,23,identifier-density-score,Lexical and statement cues,Source text,"C(count(IDENTIFIER_RE) / max(tokens, 1)).","[0,1]",Count tokens with TOKEN_RE. Blank text gives 0.
+L25,24,numeric-literal-score,Lexical and statement cues,Source text,C(count(NUMERIC_RE)/3).,"[0,1]",Blank text gives 0.
+L26,25,neighbor-max-risk,Local risk and rank,"L01, row order",Largest b among neighbors.,"[0,1]",Use b itself for an isolated row.
+L27,26,neighbor-delta-risk,Local risk and rank,"L01, row order",C((b - mean of neighboring b + 1)/2).,"[0,1]",Recompute the mean from b. An isolated row scores 0.5.
+L28,27,local-risk-peak-score,Local risk and rank,"L01, L26","C(2 max(0, b - L26)).","[0,1]",An isolated row scores 0.
+L29,28,file-risk-rank-percentile,Local risk and rank,"L01, row order",Same stable rank percentile as L12.,"[0,1]",Retain both columns.
+L30,29,same-file-high-risk-context,Local risk and rank,"L01, row order","Number of neighbors with b >= 0.80 divided by max(neighbor count, 1).","[0,1]",An isolated row scores 0.
+L31,30,brace-depth-score,Structure and definition-use context,Preceding source rows,"C(max(0, net brace depth before this row)/8).","[0,1]",Start at 0. Remove // suffixes before updating the running depth.
+L32,31,paren-depth-score,Structure and definition-use context,Source text,C(maximum parenthesis depth on this row/5).,"[0,1]",Start at 0 on each row. Floor depth at 0 after a closing parenthesis.
+L33,32,block-entry-score,Structure and definition-use context,Source text,C(number of opening braces/2).,"[0,1]",Count literal braces on the current row.
+L34,33,block-exit-score,Structure and definition-use context,Source text,C(number of closing braces/2).,"[0,1]",Count literal braces on the current row.
+L35,34,method-declaration-score,Structure and definition-use context,Source text,1 if METHOD_DECL_RE matches.,"{0,1}",Use the structural pattern on stripped text.
+L36,35,constructor-call-score,Structure and definition-use context,Source text,C(count of new followed by whitespace and an identifier start/2).,"[0,1]",Use the inline pattern in structural_file_features.
+L37,36,chained-call-score,Structure and definition-use context,Source text,C(count of dot-prefixed method calls/3).,"[0,1]",Use the inline pattern in structural_file_features.
+L38,37,array-index-score,Structure and definition-use context,Source text,C(count of nonempty square-bracket expressions/3).,"[0,1]",Use the inline pattern in structural_file_features.
+L39,38,comparison-chain-score,Structure and definition-use context,Source text,C(count of comparison operators/3).,"[0,1]",Use the inline pattern in structural_file_features.
+L40,39,boolean-chain-score,Structure and definition-use context,Source text,C(count of Boolean operators/3).,"[0,1]",Use the inline pattern in structural_file_features.
+L41,40,null-guard-structural-score,Structure and definition-use context,Source text,1 if NULL_GUARD_RE matches.,"{0,1}",Case insensitive.
+L42,41,boundary-check-structural-score,Structure and definition-use context,Source text,C(count(BOUNDARY_RE)/3).,"[0,1]",Use the structural pattern on stripped text.
+L43,42,exception-path-structural-score,Structure and definition-use context,Source text,C(count(EXCEPTION_RE)/2).,"[0,1]",Use the structural pattern on stripped text.
+L44,43,resource-management-score,Structure and definition-use context,Source text,C(count(RESOURCE_RE)/2).,"[0,1]",Use the structural pattern on stripped text.
+L45,44,synchronization-score,Structure and definition-use context,Source text,C(count(SYNC_RE)/2).,"[0,1]",Use the structural pattern on stripped text.
+L46,45,mutation-structural-score,Structure and definition-use context,Source text,C(count(ASSIGN_RE)/3).,"[0,1]",Use the structural pattern on stripped text.
+L47,46,variable-definition-score,Structure and definition-use context,Source text,D = 1 if a non-keyword identifier precedes the first assignment.,"{0,1}",Without an assignment D = 0.
+L48,47,variable-use-score,Structure and definition-use context,Source text,"C(U/8), where U counts non-keyword identifier occurrences after the first assignment.","[0,1]",Without an assignment count the entire line.
+L49,48,def-use-balance-score,Structure and definition-use context,Source text,"(D + min(U, 8))/9.","[0,1]",Use the raw counts defined for L47 and L48.
+L50,49,previous-control-context-score,Structure and definition-use context,Previous source row,1 if structural CONTROL_RE matches the previous row.,"{0,1}",Missing row gives 0. This pattern excludes throws.
+L51,50,next-control-context-score,Structure and definition-use context,Next source row,1 if structural CONTROL_RE matches the next row.,"{0,1}",Missing row gives 0. This pattern excludes throws.
+L52,51,long-expression-score,Structure and definition-use context,Source text,C(length/160).,"[0,1]",Use stripped character length.
+L53,52,cast-score,Structure and definition-use context,Source text,C(count(CAST_RE)/2).,"[0,1]",Use the structural pattern.
+L54,53,ternary-score,Structure and definition-use context,Source text,C(number of question marks/2).,"[0,1]",Count literal characters.
+L55,54,annotation-score,Structure and definition-use context,Source text,1 if stripped text starts with @.,"{0,1}",Blank text gives 0.

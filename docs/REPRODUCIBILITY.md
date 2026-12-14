@@ -12,6 +12,11 @@ a guarantee of bitwise reproduction. Neural checkpoint provenance is separate.
 
 ## Training NPZs
 
+Use the [descriptor reference](DESCRIPTORS.md) for formulas, edge cases and
+reconstruction checks. The [line CSV](descriptors/line_descriptors.csv) and
+[file CSV](descriptors/file_descriptors.csv) give zero-based column indices
+for both training and prediction arrays.
+
 Both `file_source.npz` and `line_source.npz` contain:
 
 - `x`: finite float32 [N,20] for files or [N,55] for lines;
