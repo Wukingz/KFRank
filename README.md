@@ -45,6 +45,10 @@ the continuous discrimination score.
 
 ## Scope and reproducibility
 
+See the [training configuration](docs/TRAINING_CONFIGURATION.md) for the
+CodeBERT snapshot, joint objective, source-project checkpoint selection,
+hyperparameters and measured fitting costs.
+
 The [descriptor reference](docs/DESCRIPTORS.md) defines the 55 line inputs
 and 20 file inputs in model order. Download the
 [line dictionary](docs/descriptors/line_descriptors.csv) or
@@ -54,14 +58,12 @@ This source-only repository does not include the benchmark, embeddings,
 checkpoints, prepared feature pools, or paper prediction archives.
 The CLI is an evidence-stage interface, not a one-command raw-Java-to-paper
 reproduction. See [schemas and exact sampling requirements](docs/REPRODUCIBILITY.md).
-The representation training script retains its historical edge-type collapse;
-the provenance of the archived paper checkpoints must be checked separately.
-Do not infer distinct-relation gains from the presence of a multi-relation
-model class.
+The paper retains distinct edge types and selects each source model by minimum
+validation loss. The evidence experiments reuse the resulting predictions.
 
-The nine-project benchmark informed architecture selection; independent
+The nine-project benchmark informed architecture selection. Independent
 post-selection validation is pending. The manuscript reports conditional
-line inspection metrics, not end-to-end defect coverage across every file.
+line inspection and end-to-end defect coverage under a fixed inspection budget.
 
 ## Layout
 

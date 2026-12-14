@@ -4,7 +4,8 @@ Method ID: `KFRank-evidence-anchor-v1`.
 
 The shared code representation combines semantic embeddings, sequential
 context and supplied graph context. File and line predictions supply evidence
-to the remaining stages. See the checkpoint-provenance caveat in README.
+to the remaining stages. See the [training configuration](TRAINING_CONFIGURATION.md)
+for checkpoint selection and the joint objective.
 
 `primary_fuzzy_risk` implements the seven fixed rules and returns both primary
 risk and rule activations. Input order is normalized base risk, file risk,

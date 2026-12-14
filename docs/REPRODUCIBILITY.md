@@ -6,6 +6,9 @@ and it does not claim a complete automated raw-data reproduction workflow.
 
 ## Environment
 
+The [training configuration](TRAINING_CONFIGURATION.md) records the
+reference encoder files, objective, selection rule and timing boundaries.
+
 The audited evidence runs used Python 3.12.14, NumPy 2.4.4, pandas 3.0.2 and
 scikit-learn 1.8.0. Package minimum versions permit use of the API but are not
 a guarantee of bitwise reproduction. Neural checkpoint provenance is separate.
@@ -81,11 +84,9 @@ Average line metrics over files, then tasks within a project, then equally
 across projects. Architecture selection used the development benchmark; do
 not describe it as independent post-selection evaluation.
 
-## Historical representation code
+## Representation inputs
 
-The representation scripts retain the existing edge-type collapse in
-`representation/train.py`. Their model can accept relation types, but this
-does not verify the relation encoding used in archived checkpoints. Record
-actual training commands, edge conventions, environment and checkpoint hashes
-before claiming a fully reproduced neural stage. This revision does not
-retrain or rewrite the archived base predictions.
+Use the [source checkpoint selection rule](TRAINING_CONFIGURATION.md#checkpoint-selection)
+to identify the predictor for each task. Keep its file probabilities and
+line scores fixed across downstream comparisons. Align files and lines by
+task, file name and line number before constructing the evidence matrices.
