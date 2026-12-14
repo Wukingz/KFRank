@@ -195,7 +195,7 @@ files describe the schema and contain no project observations.
 | Check | Coverage | Result |
 | --- | --- | --- |
 | Initial predictions against evidence inputs | 112 directed tasks, 18,860,240 line observations | File names and line numbers matched. Maximum absolute differences in file probabilities and initial line scores were both 0. |
-| Checksums, shapes and finite values | 112 file matrices and 112 line matrices | All 224 passed. The matrices contain 181,464 file observations and 13,047,829 line observations from 51,513 selected file instances. |
+| Matrix dimensions and finite values | 112 file matrices and 112 line matrices | All 224 passed. The matrices contain 181,464 file observations and 13,047,829 line observations from 51,513 selected file instances. |
 | Reconstruction from archived rows before feature caching | ActiveMQ 5.0.0 → Camel 2.10.0 | Maximum absolute difference was 0 for both the 2,559 × 20 file matrix and the 100,015 × 55 line matrix. |
 
 Counts include repeated observations across tasks. Reconstruction used the stored

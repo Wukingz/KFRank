@@ -46,7 +46,7 @@ the continuous discrimination score.
 ## Scope and reproducibility
 
 See the [training configuration](docs/TRAINING_CONFIGURATION.md) for the
-CodeBERT snapshot, joint objective, source-project checkpoint selection,
+CodeBERT encoder, joint objective, source-project checkpoint selection,
 hyperparameters and measured fitting costs.
 
 The [descriptor reference](docs/DESCRIPTORS.md) defines the 55 line inputs
@@ -74,9 +74,8 @@ line inspection and end-to-end defect coverage under a fixed inspection budget.
 - `configs/kfrank_default.json`: descriptive manifest of fixed settings.
 - `tests/`: exclusion, inference, serialization and model checks.
 
-The configuration JSON records the fixed implementation; the CLI does not
-offer an unvalidated parameter-search mode. Cite the actual commit used,
-rather than the historical v1.0.0 tag, for experiments with this revision.
+The configuration JSON records the fixed settings used by the evidence models.
+The CLI uses these settings without a parameter search.
 
 ## License
 

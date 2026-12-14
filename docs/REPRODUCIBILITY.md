@@ -42,14 +42,14 @@ when negatives are insufficient). Preserve all rows when below the cap.
 Source observations include all prediction-positive files, not only genuinely
 defective ones. Filtering source pools must precede source-fitted preprocessing.
 
-File sampling uses seed `101 + index` in the original alphabetic nine-project
-order, sorted selected row indices, and pooled project order. Line sampling
-uses `int(sha256(f"{target}:{record_index}:repair").hexdigest()[:8],16)`;
-`record_index` is the original manifest index, not renumbered after exclusion.
-The retained rows preserve manifest task order and sorted within-task indices.
-The line model uses the same hash construction with index 101. Reordering a
-pool may change its early-stopping split. Sampling is a preparation step,
-not silently applied again by the fit CLI.
+File sampling uses seed `101 + index` in the original alphabetical order of
+the nine projects. Sort selected row indices within each project before pooling.
+For line sampling, follow the [seed calculation in KFRank.fit](../src/kfrank/evidence.py#L84)
+with the original manifest index in place of 101. Preserve the original indices
+after excluding a project. The line estimator itself uses index 101.
+Keep tasks in manifest order and sort selected row indices within each task.
+Reordering a pool may change its early-stopping split. Prepare samples before
+calling the fit CLI.
 
 ## Label-free prediction NPZ
 

@@ -4,7 +4,7 @@ KFRank trains a graph–sequential predictor for each source project. Its file
 probabilities and line scores are stored once for each directed task. The
 evidence learners reuse these predictions when fitting and ranking.
 
-[Checkpoint selection](#checkpoint-selection) · [CodeBERT](#codebert-snapshot) · [Training parameters](#representation-parameters) · [Objective](#joint-objective) · [Evidence models](#evidence-models) · [Timing](#computational-cost)
+[Checkpoint selection](#checkpoint-selection) · [CodeBERT](#codebert-encoder) · [Training parameters](#representation-parameters) · [Objective](#joint-objective) · [Evidence models](#evidence-models) · [Timing](#computational-cost)
 
 ## Checkpoint selection
 
@@ -23,30 +23,14 @@ three slots to process both dependence types.
 The evidence experiments start from the archived contextual predictions.
 The sections below specify the reference encoder and training parameters.
 
-## CodeBERT snapshot
+## CodeBERT encoder
 
-The reference encoder and tokenizer use
-[`microsoft/codebert-base`](https://huggingface.co/microsoft/codebert-base/tree/3b0952feddeffad0063f274080e3c23d75e7eb39)
-at revision `3b0952feddeffad0063f274080e3c23d75e7eb39`. The six files
-below match byte for byte across the retained model directory, its ZIP
-archive and the cached snapshot. These hashes identify the available
-pretrained files. The original server run did not record a revision identifier
-in the available artifacts.
-
-| File | SHA-256 |
-| --- | --- |
-| `config.json` | `742474d6148a061fa975dadc09ce93725fa9673c55421ed316ef75532cc6b7aa` |
-| `merges.txt` | `1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5` |
-| `pytorch_model.bin` | `28b61fd8fa069f6bc966f4cb9572a4026ab2a784fca8fb224020d91b744e32d6` |
-| `special_tokens_map.json` | `7638f5bbbe86ef6d604ef28ad3647dc690d6d117c81c0d63e885416be8da1150` |
-| `tokenizer_config.json` | `994f46754c5bf4014f1aa92d34b1374319c3a6b3f702105cd5b742beaecd18ce` |
-| `vocab.json` | `06b4d46c8e752d410213d9548eb27a54db70fda0319b6271fb8d59dead5e1cab` |
-
-The reference implementation loads the RoBERTa model and tokenizer from the
-same directory. For each source line it masks padding and takes the first
-token's last hidden state (`last_hidden_state[:, 0, :]`). CodeBERT runs in
-evaluation mode without gradient tracking. The optimizer updates the task
-network and the two loss weights.
+The reference implementation loads the
+[`microsoft/codebert-base`](https://huggingface.co/microsoft/codebert-base)
+checkpoint and its tokenizer from the same directory. It masks padding and
+uses the first token's final hidden state as the 768-dimensional representation
+of each source line. CodeBERT stays frozen while the optimizer updates the
+task network and the two loss weights.
 
 ## Representation parameters
 
