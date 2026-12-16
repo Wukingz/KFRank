@@ -1,4 +1,5 @@
 import os
+import warnings
 import re
 import numpy as np
 import torch
@@ -110,7 +111,13 @@ def load_graph_for_file(dataset_name, rel, filename, num_nodes):
     pdg_path = os.path.join(rel_dir, base + "_pdg.txt")
     label_path = os.path.join(rel_dir, base + "_label.txt")
 
-    if not (os.path.exists(pdg_path) and os.path.exists(label_path)):
+    missing = [path for path in (pdg_path, label_path) if not os.path.isfile(path)]
+    if missing:
+        warnings.warn(
+            f"Missing graph input for {rel}/{filename}: {', '.join(missing)}. "
+            "Using an empty graph. Run extract_pdg and convert_pdg to restore the inputs.",
+            RuntimeWarning, stacklevel=2,
+        )
         edge_index = torch.zeros((2, 0), dtype=torch.long)
         edge_type = torch.zeros((0,), dtype=torch.long)
         return edge_index, edge_type
@@ -123,7 +130,7 @@ def load_graph_for_file(dataset_name, rel, filename, num_nodes):
                 continue
             parts = line.split()
             if len(parts) != 2:
-                continue
+                raise ValueError(f"Invalid edge in {pdg_path}: {line!r}")
             s, t = map(int, parts)
             s -= 1
             t -= 1
@@ -138,7 +145,8 @@ def load_graph_for_file(dataset_name, rel, filename, num_nodes):
             r = int(line)
             edge_types.append(r)
 
-    assert len(edges) == len(edge_types), f"edge 和 edge_label 数量不一致: {pdg_path}"
+    if len(edges) != len(edge_types):
+        raise ValueError(f"Edge and relation counts differ for {pdg_path}")
 
     filtered_edges = []
     filtered_types = []

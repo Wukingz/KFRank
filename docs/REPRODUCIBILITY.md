@@ -10,8 +10,8 @@ The [training configuration](TRAINING_CONFIGURATION.md) records the
 reference encoder files, objective, selection rule and timing boundaries.
 
 The audited evidence runs used Python 3.12.14, NumPy 2.4.4, pandas 3.0.2 and
-scikit-learn 1.8.0. Package minimum versions permit use of the API but are not
-a guarantee of bitwise reproduction. Neural checkpoint provenance is separate.
+scikit-learn 1.8.0. Use these versions for comparisons with the reported
+evidence runs. The package metadata lists the minimum versions for API use.
 
 ## Training NPZs
 
@@ -44,7 +44,7 @@ defective ones. Filtering source pools must precede source-fitted preprocessing.
 
 File sampling uses seed `101 + index` in the original alphabetical order of
 the nine projects. Sort selected row indices within each project before pooling.
-For line sampling, follow the [seed calculation in KFRank.fit](../src/kfrank/evidence.py#L84)
+For line sampling, follow the [seed calculation in KFRank.fit](../src/kfrank/evidence.py#L97)
 with the original manifest index in place of 101. Preserve the original indices
 after excluding a project. The line estimator itself uses index 101.
 Keep tasks in manifest order and sort selected row indices within each task.
@@ -61,7 +61,7 @@ Exactly these seven fields are accepted:
 - `line_x`: [L,55], structural feature order;
 - `fuzzy_scores`: [L], primary fuzzy risk at original precision;
 - `line_file_indices`: integer [L], indices into file arrays;
-- `line_numbers`: integer [L], source line identity within a file.
+- `line_numbers`: integer [L], one-based evaluation row within a file. See the [source mapping](#mapping-evaluation-rows-to-java-source).
 
 Supply all evaluated lines for each selected file. The default `--gate initial`
 selects files with initial probability >= 0.5. Use `--gate refined` or
@@ -107,7 +107,50 @@ Sum detections across tasks, counting each line once per task where reached.
 
 ## Representation inputs
 
+Install `.[full,test]` and set `KFRANK_DATA_ROOT` to your data directory
+(default `datasets`). For a fresh run, place the benchmark CSVs in
+`original/File-level/` and `original/Line-level/` under that directory.
+Make `java` available on the command path and set `KFRANK_PROPERTY_GRAPH_JAR`
+to the path of your PropertyGraph JAR. Run these commands in order.
+
+```bash
+python -m kfrank.representation.preprocess
+python -m kfrank.representation.extract_pdg
+python -m kfrank.representation.convert_pdg
+```
+
+Preprocessing writes release CSVs in `preprocessed_data/`. PropertyGraph
+produces a `*_pdg.dot` file for each Java file. Conversion maps dotted and
+solid relations to IDs 1 and 2, respectively, and reports the number of
+graphs with and without retained line edges for each release.
+
+For prepared graphs, supply paired `*_pdg.txt` and `*_label.txt` files under
+`sourcecode/<project>/<release>/`, preserving each Java file's relative path.
+Two empty files represent a graph with no retained edges. Extraction and
+conversion report failures at the affected file. If either input is missing
+during training or prediction, the loader emits a `RuntimeWarning` and uses
+an empty graph. Resolve missing inputs before comparing a run with the paper.
+
 Use the [source checkpoint selection rule](TRAINING_CONFIGURATION.md#checkpoint-selection)
 to identify the predictor for each task. Keep its file probabilities and
 line scores fixed across downstream comparisons. Align files and lines by
 task, file name and line number before constructing the evidence matrices.
+
+## Mapping evaluation rows to Java source
+
+Both identifiers start at 1. Preprocessing matches annotations to physical
+Java lines before removing blank and comment rows. It retains the original
+position in `source_line_number` and numbers the remaining rows consecutively
+in `line_number`. Graph endpoints and ranking inputs use the evaluation rows.
+
+| Preprocessed CSV | Prediction CSV | Use |
+| --- | --- | --- |
+| `line_number` | `line-number` | Align rows with `line_numbers` in the NPZ and preserve input order |
+| `source_line_number` | `source-line-number` | Locate the statement in the original Java file |
+
+For example, in Table 8, evaluation rows 110 and 92 of `SedaConsumer.java`
+map to source lines 167 and 141. To recover the mapping for an earlier
+prediction CSV, rerun preprocessing on the same benchmark release and join
+on release, filename and evaluation row. Prediction exports include the
+source column when the preprocessed CSV provides it. Keep this mapping
+alongside the seven prediction arrays.

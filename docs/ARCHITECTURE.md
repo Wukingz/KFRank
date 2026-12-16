@@ -29,13 +29,15 @@ region by 2, and negatives inside that region by 4.
 Let R be a stable descending within-file rank percentile. The final score is
 `0.70*R(fuzzy risk) + 0.30*max(R(fuzzy risk), R(utility))`.
 The operation order is retained to reproduce floating-point tie behavior.
-The model adds nonnegative score reinforcement, then sorts all lines; it does
-not exchange a chosen pair. Original row order resolves ties.
+The model adds a nonnegative increment to each risk percentile, then ranks
+all lines by their updated scores. Original row order resolves ties.
 
 Controlled ranking uses the initial probability gate. The refined gate uses
 the classification anchor for end-to-end inspection. Both use an inclusive
 threshold of 0.5 and the same within-file ranking procedure. Every eligible
 file receives a line ordering before evaluation reads annotations. Separate
-file outputs remain available for all files. Membership states and score
-increments are inspectable quantities, not a complete attribution of the
-tree estimator or a causal explanation of defects.
+file outputs remain available for all files.
+
+Source-fitted memberships describe the strength of each cue relative to
+training observations. The fixed rules quantify signed effects on primary
+risk. The increment and competing scores explain the final inspection order.

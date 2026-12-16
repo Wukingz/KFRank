@@ -146,6 +146,7 @@ def predict_defective_files_in_releases(args, dataset_name, all_eval_rels_cross_
             line_label = line_label_series.tolist()
 
             line_number = df['line_number'].tolist()
+            source_lines = df.get('source_line_number')
             code = df['code_line'].tolist()
 
             # 准备代码 Token (2D List)
@@ -228,6 +229,8 @@ def predict_defective_files_in_releases(args, dataset_name, all_eval_rels_cross_
                     'code-line': cur_line,
                     'line-attention-score': cur_line_prob
                 }
+                if source_lines is not None:
+                    row_dict['source-line-number'] = int(source_lines.iloc[i])
                 row_list.append(row_dict)
 
         # 保存结果

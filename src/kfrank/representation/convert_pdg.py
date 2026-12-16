@@ -12,7 +12,7 @@ source_code_path = os.path.join(_data_root, "sourcecode") + os.sep
 
 
 def readData(path, file):
-    data = pd.read_csv(path + file, encoding='latin', keep_default_na=False)
+    data = pd.read_csv(path + file, encoding='utf-8-sig', keep_default_na=False)
     return data
 
 
@@ -72,48 +72,28 @@ def parse_pdg_contents(contents):
 def parse_pdg_file(dotfile_path):
 
     try:
-        with open(dotfile_path, encoding='utf-8') as f:
-            contents = f.read().split('\n')
-        node_lines, edges = parse_pdg_contents(contents)
-        return node_lines, edges
-    except Exception:
-        pass
-
-    try:
-        with open(dotfile_path, encoding='ansi') as f:
-            contents = f.read().split('\n')
-        node_lines, edges = parse_pdg_contents(contents)
-        return node_lines, edges
-    except Exception:
-        return {}, []
+        with open(dotfile_path, encoding="utf-8-sig") as f:
+            contents = f.read().splitlines()
+    except UnicodeDecodeError:
+        with open(dotfile_path, encoding="mbcs" if os.name == "nt" else "latin-1") as f:
+            contents = f.read().splitlines()
+    if not any("digraph" in line for line in contents):
+        raise ValueError(f"Expected a directed DOT graph in {dotfile_path}")
+    nodes, edges = parse_pdg_contents(contents)
+    if not edges and any(" -> " in line and ("[style = dotted" in line or "[style = solid" in line)
+                         for line in contents):
+        raise ValueError(f"No recognized directed relations in {dotfile_path}")
+    return nodes, edges
 
 
 def get_all_pdg(project, release):
-
-    data_all = readData(path=preprocessed_file_path, file=release + '.csv')
-    data = data_all.drop_duplicates('filename', keep='first')
-
-    grouped = data_all.groupby('filename')
-    invalid_filenames = []
-    for filename, group in grouped:
-        java_path = f'{preprocessed_file_path}../sourcecode/{project}/{release}/{filename}'
-
-        real_java_path = f'{source_code_path}{project}/{release}/{filename}'
-        pdg_dot_path = real_java_path.replace('.java', '_pdg.dot')
-        if not os.path.exists(pdg_dot_path):
-            invalid_filenames.append(filename)
-
-    for index in tqdm(data.index, desc=f"{release} files"):
-        file_name = str(data.loc[index, 'filename'])
-        java_path = str(source_code_path + project + '/' + release + '/' + file_name)
-        save_file_name_prefix = java_path.replace('.java', '')
-
-        if ('.java' not in file_name) or (file_name in invalid_filenames):
-            continue
-
-        dotfile = str(file_name).replace('.java', '_pdg.dot')
-        dotfile_path = f'{source_code_path}{project}/{release}/{dotfile}'
-
+    data = readData(path=preprocessed_file_path, file=release + '.csv')
+    names = [name for name in data['filename'].unique() if name.endswith('.java')]
+    with_edges = 0
+    for file_name in tqdm(names, desc=f"{release} files"):
+        java_path = os.path.join(source_code_path, project, release, file_name)
+        save_file_name_prefix = os.path.splitext(java_path)[0]
+        dotfile_path = save_file_name_prefix + '_pdg.dot'
         node_lines, edges = parse_pdg_file(dotfile_path)
 
         source = []
@@ -127,13 +107,19 @@ def get_all_pdg(project, release):
                         target.append(j)
                         edge_label.append(edge[2])
 
+        if edges and not node_lines:
+            raise ValueError(f"No line mappings in {dotfile_path}")
         if len(source) > 0:
+            with_edges += 1
             pdg = np.vstack((source, target)).T
             np.savetxt(save_file_name_prefix + '_pdg.txt', pdg, fmt='%d')
             np.savetxt(save_file_name_prefix + '_label.txt', edge_label, fmt='%d')
         else:
             open(save_file_name_prefix + '_pdg.txt', 'w').close()
             open(save_file_name_prefix + '_label.txt', 'w').close()
+
+    print(f"{release}: {len(names)} graphs converted, {with_edges} with line edges, "
+          f"{len(names) - with_edges} without line edges.")
 
 
 def main():

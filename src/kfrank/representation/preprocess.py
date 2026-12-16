@@ -8,9 +8,6 @@ _data_root = os.environ.get("KFRANK_DATA_ROOT", "datasets")
 data_root_dir = os.path.join(_data_root, "original") + os.sep
 save_dir = os.path.join(_data_root, "preprocessed_data") + os.sep
 
-if not os.path.exists(save_dir):
-    os.makedirs(save_dir)
-
 file_lvl_dir = data_root_dir + 'File-level/'
 line_lvl_dir = data_root_dir + 'Line-level/'
 
@@ -101,6 +98,7 @@ def create_code_df(code_str, filename):
 
 
 def preprocess_data(proj_name):
+    os.makedirs(save_dir, exist_ok=True)
     cur_all_rel = all_releases[proj_name]
 
     for rel in cur_all_rel:
@@ -136,6 +134,7 @@ def preprocess_data(proj_name):
 
         all_df = pd.concat(preprocessed_df_list)
         filtered_df = all_df[(~all_df['is_comment']) & (~all_df['is_blank'])].copy()
+        filtered_df['source_line_number'] = filtered_df['line_number']
         filtered_df['line_number'] = (
                 filtered_df.groupby('filename').cumcount() + 1
         )

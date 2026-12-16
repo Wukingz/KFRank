@@ -116,6 +116,7 @@ def predict_defective_files_in_releases(args, dataset_name, progress=None):
             file_label = bool(df['file-label'].unique())
             line_label = df['line-label'].tolist()
             line_number = df['line_number'].tolist()
+            source_lines = df.get('source_line_number')
 
             code = df['code_line'].tolist()
 
@@ -183,6 +184,8 @@ def predict_defective_files_in_releases(args, dataset_name, progress=None):
                     'code-line': cur_line,
                     'line-attention-score': cur_line_prob
                 }
+                if source_lines is not None:
+                    row_dict['source-line-number'] = int(source_lines.iloc[i])
                 row_list.append(row_dict)
 
         df = pd.DataFrame(row_list)

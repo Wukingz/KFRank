@@ -1,6 +1,6 @@
 {
   "method_id": "KFRank-evidence-anchor-v1",
-  "status": "development benchmark; independent validation pending",
+  "status": "Nine-project benchmark evaluation with a separate nested parameter selection analysis",
   "file": {
     "membership": "quantile3",
     "risk_C": 0.03,
@@ -28,6 +28,6 @@
     "outer_exclusion": "both source and target task roles",
     "file_cap_per_permitted_project": 12000,
     "line_cap_per_permitted_task": 2000,
-    "sampling": "prepared pools; see docs/REPRODUCIBILITY.md"
+    "sampling": "prepared pools as specified in docs/REPRODUCIBILITY.md"
   }
 }

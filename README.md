@@ -1,27 +1,31 @@
 # KFRank
 
-KFRank connects graph–sequential code representations to inspectable fuzzy
-evidence, separate file outputs, and reinforced within-file priorities.
-The current development implementation corresponds to
-**KFRank-evidence-anchor-v1** in the revised manuscript.
+KFRank ranks source lines for cross-project defect inspection and shows why
+a line enters or leaves the inspection list. Reviewers can trace each fuzzy
+rule’s contribution to risk and see which competing lines changed the order
+at the budget cutoff.
 
-The historical `v1.0.0` tag contains a different controller architecture.
-It is preserved for provenance and does not reproduce the revised method.
-This development revision is `2.0.0.dev0`; it is not a tagged stable release.
+Across **112 directed tasks spanning 32 releases of nine Java projects**,
+KFRank improved end-to-end recall on **all nine targets** at the same
+inspection budgets as LineCodeGSeq. Mean recall rose from **35.46% to 37.74%**.
+Across tasks, the inspection lists included **1,004 more annotated defective-line
+occurrences**, counting each transfer separately.
 
-## Current method
+[Reproduction guide](docs/REPRODUCIBILITY.md) · [Training settings](docs/TRAINING_CONFIGURATION.md) · [75 descriptors](docs/DESCRIPTORS.md) · [Decision rules](docs/ARCHITECTURE.md)
 
-1. Contextual representation supplies initial file and line predictions.
-2. Seven fixed fuzzy rules combine prediction and local code evidence.
-3. Source-fitted memberships feed separate file discrimination and
-   classification anchors and a structural line-utility estimator.
-4. Controlled ranking selects files at an initial probability of at least 0.5.
-   End-to-end inspection applies the same threshold to the refined class
-   probability. Both use a fixed 0.30 reinforcement and label-free inputs.
+## How KFRank prioritizes lines
 
-No residual A/B adjustment, C exchange, branch routing, fallback, or earn-back
-is used by the current API. Historical experiment modules have been removed
-from the active source tree; see [migration notes](docs/MIGRATION.md).
+1. **Estimate risk.** CodeBERT, a bidirectional GRU and a multi-relational
+   graph network produce an initial file probability and line scores.
+2. **Trace the evidence.** Seven fuzzy rules combine predictions with local
+   code cues. Each rule contributes a signed amount to the line’s risk.
+3. **Select files.** Memberships fitted on source data feed separate models
+   for file discrimination and classification. Controlled ranking uses the
+   initial file probability. End-to-end inspection uses the refined class
+   probability. Both select files at or above 0.5.
+4. **Rank lines.** When a line’s structural utility percentile exceeds its
+   fuzzy risk percentile, KFRank adds 30% of the gap to its risk percentile.
+   This preserves the leading line and makes changes near the cutoff traceable.
 
 ## Install and test
 
@@ -40,17 +44,17 @@ python scripts/run_kfrank.py predict --model models/camel.joblib --inputs target
 python scripts/run_kfrank.py predict --gate refined --model models/camel.joblib --inputs all_target_inputs.npz --output outputs/refined.npz
 ```
 
-The training API excludes the outer project in both source and target roles
-before membership/model fitting. The prediction schema rejects annotation
-fields. A file classification decision uses the classification anchor, not
-the continuous discrimination score.
+Before fitting memberships and evidence models, KFRank excludes tasks that
+use the outer project in either role. Prediction takes label-free arrays.
+The classification anchor determines the file decision. The discrimination
+anchor supplies the continuous score for AUC.
 
 For the matched-budget comparison, `model.inspection_lists(inputs, base_line_scores)`
 returns the three inspection orders for a complete task. See the
 [evaluation protocol](docs/REPRODUCIBILITY.md#evaluation) for inputs and tie
 handling and the [rule decomposition](docs/ARCHITECTURE.md) for signed effects.
 
-## Scope and reproducibility
+## Reproducing the experiments
 
 See the [training configuration](docs/TRAINING_CONFIGURATION.md) for the
 CodeBERT encoder, joint objective, source-project checkpoint selection,
@@ -64,13 +68,15 @@ and 20 file inputs in model order. Download the
 The representation scripts preserve directed edge types and select each
 source model by minimum joint validation loss. The evidence CLI reuses
 contextual predictions through [prepared arrays](docs/REPRODUCIBILITY.md).
-Supply the benchmark and pretrained encoder separately. Checkpoints, prepared
-feature pools and archived predictions are external to this source distribution.
+For a new run, supply the [Java benchmark](https://github.com/awsm-research/line-level-defect-prediction)
+and [CodeBERT](https://huggingface.co/microsoft/codebert-base), then prepare
+the graphs and feature arrays. Checkpoints, feature pools and archived
+predictions are stored separately from this repository.
 
-The nine-project benchmark informed architecture development. The primary
-evaluation fixes one configuration across targets. A separate nested
-experiment selects parameters within the fixed architecture, excluding the
-outer project from both source and target roles in every inner fold.
+The primary evaluation uses one [fixed configuration](configs/kfrank_default.json)
+across the nine projects used to develop the architecture. A separate nested
+analysis selects parameters within that architecture, excluding the outer
+project from both task roles in every inner fold.
 
 ## Layout
 
@@ -81,8 +87,9 @@ outer project from both source and target roles in every inner fold.
 - `configs/kfrank_default.json`: descriptive manifest of fixed settings.
 - `tests/`: exclusion, inference, serialization and model checks.
 
-The configuration JSON records the fixed settings used by the evidence models.
-The CLI uses these settings without a parameter search.
+The implementation follows **KFRank-evidence-anchor-v1** in the revised
+manuscript. For projects using the earlier API, see the
+[migration guide](docs/MIGRATION.md).
 
 ## License
 

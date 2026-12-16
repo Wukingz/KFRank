@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from statistics import mean
 from typing import Dict, Sequence, Tuple
@@ -38,7 +39,7 @@ def minmax_normalize(values: Sequence[float]) -> list[float]:
         return []
     low = min(values)
     high = max(values)
-    if low == high:
+    if math.isclose(low, high):
         return [0.5 for _ in values]
     return [(value - low) / (high - low) for value in values]
 

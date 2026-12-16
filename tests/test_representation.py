@@ -67,7 +67,7 @@ def test_minimum_joint_loss_and_typed_transfer(tmp_path, monkeypatch):
             (directory / (name+"_label.txt")).write_text("1\n2\n")
             for i in range(3):
                 rows.append({"filename":name+".java", "code_line":"call();", "line_number":i+1,
-                             "file-label":label, "line-label":label*(i==0), "is_test_file":False})
+                             "source_line_number":2*i+1, "file-label":label, "line-label":label*(i==0), "is_test_file":False})
         pd.DataFrame(rows).to_csv(tmp_path/(release+".csv"), index=False)
     args = SimpleNamespace(save_model_dir=str(tmp_path)+"/", loss_dir=str(tmp_path)+"/",
         prediction_dir=str(tmp_path/"predictions")+"/", seed=0, max_train_LOC=1200,
@@ -115,4 +115,71 @@ def test_minimum_joint_loss_and_typed_transfer(tmp_path, monkeypatch):
         args, "activemq", {"activemq": ["camel-2.10.0"]}, progress=quiet)
     assert len(traces) == 14 and all(types == [1, 2] for _, types in traces)
     output = tmp_path/"predictions/activemq/activemq-5.0.0-camel-2.10.0.csv"
-    assert len(pd.read_csv(output)) == 6
+    predictions = pd.read_csv(output)
+    assert predictions["line-number"].tolist() == [1, 2, 3] * 2
+    assert predictions["source-line-number"].tolist() == [1, 3, 5] * 2
+
+
+def test_preprocessing_preserves_source_positions(tmp_path, monkeypatch):
+    import pandas as pd
+    from kfrank.representation import preprocess
+
+    monkeypatch.setattr(preprocess, "all_releases", {"demo": ["demo-1"]})
+    for key in ("file_lvl_dir", "line_lvl_dir", "save_dir"):
+        monkeypatch.setattr(preprocess, key, str(tmp_path) + "/")
+    pd.DataFrame([{"File": "A.java", "Bug": True, "SRC": "a();\n// note\n\nb();"}]).to_csv(
+        tmp_path / "demo-1_ground-truth-files_dataset.csv", index=False)
+    pd.DataFrame([{"File": "A.java", "Line_number": 4}]).to_csv(
+        tmp_path / "demo-1_defective_lines_dataset.csv", index=False)
+    preprocess.preprocess_data("demo")
+    rows = pd.read_csv(tmp_path / "demo-1.csv")
+    assert rows["line_number"].tolist() == [1, 2]
+    assert rows["source_line_number"].tolist() == [1, 4]
+    assert rows["line-label"].tolist() == [False, True]
+
+
+def test_graph_coverage_and_missing_inputs(tmp_path, monkeypatch, capsys):
+    import warnings
+    from kfrank.representation import data, convert_pdg
+
+    directory = tmp_path / "sourcecode" / "demo" / "demo-1"
+    directory.mkdir(parents=True)
+    monkeypatch.setattr(data, "data_root", str(tmp_path))
+    monkeypatch.setattr(convert_pdg, "preprocessed_file_path", str(tmp_path) + "/")
+    monkeypatch.setattr(convert_pdg, "source_code_path", str(tmp_path / "sourcecode"))
+    (tmp_path / "demo-1.csv").write_text("filename\nA.java\nB.java\n")
+    (directory / "A_pdg.dot").write_text(
+        'digraph PDG {\n'
+        'a [style = filled, label = "x <1>", fillcolor = white, shape = ellipse];\n'
+        'b [style = filled, label = "y <2>", fillcolor = white, shape = ellipse];\n'
+        'a -> b [style = dotted, label="x"];\n'
+        'b -> a [style = solid, label="y"];\n}\n')
+    with pytest.raises(FileNotFoundError, match="B_pdg.dot"):
+        convert_pdg.get_all_pdg("demo", "demo-1")
+    (directory / "B_pdg.dot").write_text("digraph PDG {\n}\n")
+    convert_pdg.get_all_pdg("demo", "demo-1")
+    assert "2 graphs converted, 1 with line edges, 1 without" in capsys.readouterr().out
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        edges, types = data.load_graph_for_file("demo", "demo-1", "A.java", 2)
+        assert edges.tolist() == [[0, 1], [1, 0]]
+        assert types.tolist() == [1, 2]
+        empty, _ = data.load_graph_for_file("demo", "demo-1", "B.java", 2)
+        assert empty.shape == (2, 0)
+    with pytest.warns(RuntimeWarning, match="C_pdg.txt"):
+        data.load_graph_for_file("demo", "demo-1", "C.java", 2)
+
+
+def test_graph_tool_failure_reports_file_and_error(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from kfrank.representation import extract_pdg
+
+    path = str(tmp_path / "source folder" / "A.java")
+
+    def failed(command, **kwargs):
+        assert command[-2] == path
+        return SimpleNamespace(returncode=1, stderr="tool failed")
+
+    monkeypatch.setattr(extract_pdg.subprocess, "run", failed)
+    with pytest.raises(RuntimeError, match="A.java.*tool failed"):
+        extract_pdg.extract_graph(path)

@@ -20,9 +20,6 @@ graph_tool_path = os.environ.get(
 # java -jar PropertyGraph.jar -d test/src -p -c -a
 
 
-os.makedirs(sourcecode_dir, exist_ok=True)
-
-
 def preprocess_code_line(code_line):
     '''
         input
@@ -75,24 +72,29 @@ def get_PDG_dot(proj_name):
         for filename, group in tqdm(grouped, desc=f"{rel} get pdg files"):
 
             java_path = f'{sourcecode_dir}/{proj_name}/{rel}/{filename}'
-            get_pdg_command = f'java -jar {graph_tool_path} -d {java_path} -p'
-            pdg_result = subprocess.run(get_pdg_command, shell=True, capture_output=True, text=True)
-            if pdg_result.returncode == 0:
-                java_dir = os.path.dirname(java_path)
-                pdg_dir = os.path.join(java_dir, 'PDG')
-                move_files(pdg_dir, java_dir)
-                os.rmdir(pdg_dir)
-            else:
-                pass
+            extract_graph(java_path)
 
 
-def move_files(src_dir, dst_dir):
-    files = os.listdir(src_dir)
-
-    src_file = os.path.join(src_dir, files[0])
-    dst_file = os.path.join(dst_dir, files[0])
-
-    shutil.move(src_file, dst_file)
+def extract_graph(java_path):
+    """Run PropertyGraph for one file and verify the expected DOT output."""
+    java_dir = os.path.dirname(java_path)
+    name = os.path.splitext(os.path.basename(java_path))[0] + "_pdg.dot"
+    pdg_dir = os.path.join(java_dir, "PDG")
+    generated = os.path.join(pdg_dir, name)
+    if os.path.exists(generated):
+        raise FileExistsError(f"Previous extraction output still present: {generated}")
+    result = subprocess.run(
+        ["java", "-jar", graph_tool_path, "-d", java_path, "-p"],
+        capture_output=True, text=True, errors="replace",
+    )
+    if result.returncode:
+        detail = result.stderr.strip() or result.stdout.strip()
+        raise RuntimeError(f"PropertyGraph failed for {java_path} ({result.returncode}): {detail}")
+    if not os.path.isfile(generated):
+        raise FileNotFoundError(f"PropertyGraph did not produce {generated}")
+    shutil.move(generated, os.path.join(java_dir, name))
+    if not os.listdir(pdg_dir):
+        os.rmdir(pdg_dir)
 
 
 if __name__ == '__main__':

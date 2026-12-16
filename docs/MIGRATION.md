@@ -1,19 +1,21 @@
-# Migration from historical v1.0.0
+# Migrating from v1.0.0
 
-The revised manuscript uses evidence anchors directly. The current package
-removes the old controller, A/B/C action package, interval/trust routing,
-fallback and experimental optimizer modules from its active distribution.
-The original implementation remains available under tag v1.0.0.
+Use the **main** branch for the evidence-anchor method in the revised
+manuscript. The [v1.0.0 tag](https://github.com/Wukingz/KFRank/tree/v1.0.0)
+preserves the previous controller API.
 
-Breaking API change: `KFRankController` and `run_kfrank_from_files` have been
-replaced by `KFRank.fit` and `KFRank.predict`. The CLI now uses `fit` and
-`predict` subcommands on feature arrays, not metric CSVs or route flags.
-Old controller CSVs and old joblib objects are not current API inputs.
+## Updating an existing workflow
 
-Supporting quantile membership and structural line-estimator code is retained.
-`v54_line_anchor.py` keeps its historical filename to aid correspondence with
-the experiment source; the class implements the final fixed 0.30 rank union.
-The current config records the final settings only. Tests now exercise target
-exclusion, annotation-free inference and preservation of ranking semantics.
+1. Prepare the [training and prediction arrays](REPRODUCIBILITY.md) in
+   [descriptor order](DESCRIPTORS.md). Earlier controller reports contain
+   aggregate metrics, while the evidence models use file and line records.
+2. Replace `KFRankController` and `run_kfrank_from_files` with
+   `KFRank.fit` and `KFRank.predict`. Fit a fresh model for each outer target
+   and save it separately from earlier controller objects.
+3. For the command line, use the [fit and predict examples](../README.md#install-and-test).
+   Choose `--gate initial` for controlled ranking and `--gate refined` for
+   end-to-end inspection.
 
-The current package is a development version.
+The [configuration](../configs/kfrank_default.json) lists the settings used
+by the evidence models. The [architecture guide](ARCHITECTURE.md) explains
+the two file outputs and the 0.30 reinforcement coefficient.
