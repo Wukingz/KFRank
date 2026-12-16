@@ -5,9 +5,7 @@ import pandas as pd
 import numpy as np
 import torch
 import torch.optim as optim
-from tqdm import tqdm
 from sklearn.utils import compute_class_weight
-from transformers import RobertaConfig, RobertaModel, RobertaTokenizer
 from torch.utils.data import Dataset, DataLoader
 from sklearn.metrics import roc_auc_score
 from .model import *
@@ -98,7 +96,44 @@ def collate_fn(batch):
     file_data = [data_tuple for data_tuple in batch]
     return file_data
 
-def train_model(args, dataset_name):
+def load_encoder(args):
+    from transformers import RobertaConfig, RobertaModel, RobertaTokenizer
+
+    MODEL_CLASSES = {'roberta': (RobertaConfig, RobertaModel, RobertaTokenizer)}
+    config_class, model_class, tokenizer_class = MODEL_CLASSES[args.model_type]
+    config = config_class.from_pretrained(
+        args.config_name if args.config_name else args.model_name_or_path,
+        cache_dir=args.cache_dir if args.cache_dir else None
+    )
+    tokenizer = tokenizer_class.from_pretrained(
+        args.tokenizer_name,
+        do_lower_case=args.do_lower_case,
+        cache_dir=args.cache_dir if args.cache_dir else None
+    )
+
+    if args.block_size <= 0:
+        args.block_size = tokenizer.model_max_length
+    args.block_size = min(args.block_size, tokenizer.model_max_length)
+
+    if args.model_name_or_path:
+        codebert = model_class.from_pretrained(
+            args.model_name_or_path,
+            from_tf=bool('.ckpt' in args.model_name_or_path),
+            config=config,
+            cache_dir=args.cache_dir if args.cache_dir else None
+        )
+    else:
+        codebert = model_class(config)
+
+    return tokenizer, codebert
+
+
+def train_model(args, dataset_name, progress=None):
+    if progress is None:
+        from tqdm import tqdm as progress
+    if args.num_relations < 3:
+        raise ValueError("The graph export requires relation slots 0, 1 and 2.")
+
     actual_save_model_dir = args.save_model_dir + dataset_name + '/'
     set_seed(args.seed)
     if not os.path.exists(actual_save_model_dir):
@@ -129,9 +164,6 @@ def train_model(args, dataset_name):
             to_lowercase=True, max_sent_length=args.max_train_LOC
         )
 
-    train_edge_type_list = [torch.ones_like(et) for et in train_edge_type_list]
-    valid_edge_type_list = [torch.ones_like(et) for et in valid_edge_type_list]
-
     # 加权 loss 处理类别不平衡（文件级）
     sample_weights = compute_class_weight(
         class_weight='balanced',
@@ -157,31 +189,8 @@ def train_model(args, dataset_name):
     # ------------------------------------------------------------------
     # load the pre-trained CodeBERT model
     # ------------------------------------------------------------------
-    MODEL_CLASSES = {'roberta': (RobertaConfig, RobertaModel, RobertaTokenizer)}
-    config_class, model_class, tokenizer_class = MODEL_CLASSES[args.model_type]
-    config = config_class.from_pretrained(
-        args.config_name if args.config_name else args.model_name_or_path,
-        cache_dir=args.cache_dir if args.cache_dir else None
-    )
-    tokenizer = tokenizer_class.from_pretrained(
-        args.tokenizer_name,
-        do_lower_case=args.do_lower_case,
-        cache_dir=args.cache_dir if args.cache_dir else None
-    )
-
-    if args.block_size <= 0:
-        args.block_size = tokenizer.model_max_length
-    args.block_size = min(args.block_size, tokenizer.model_max_length)
-
-    if args.model_name_or_path:
-        codebert = model_class.from_pretrained(
-            args.model_name_or_path,
-            from_tf=bool('.ckpt' in args.model_name_or_path),
-            config=config,
-            cache_dir=args.cache_dir if args.cache_dir else None
-        )
-    else:
-        codebert = model_class(config)
+    tokenizer, codebert = load_encoder(args)
+    codebert.requires_grad_(False)
 
     # ------------------------------------------------------------------
     # 使用多关系 GGNN 的 LineCodeGSeq 模型
@@ -192,7 +201,7 @@ def train_model(args, dataset_name):
         bafn_output_dim=args.bafn_hidden_dim,
         dropout=args.dropout,
         device=args.device,
-        num_relations=args.num_relations,                        # DFG + CFG
+        num_relations=args.num_relations,
         ggnn_layers=args.ggnn_layers,
         gru_hidden_dim=args.gru_hidden_dim,
         gru_num_layers=args.gru_num_layers
@@ -240,13 +249,8 @@ def train_model(args, dataset_name):
 
     sig = torch.nn.Sigmoid()
 
-    # 以 Recall@TopK%LOC 为主指标选择最佳模型
-    best = -1.0
-    best_recall = float('inf')
-    best_effort = float('inf')
-    best_auc = 0.0
-    best_epoch = 0
-    best_model_state = None
+    best_loss = float("inf")
+    checkpoint = None
 
     train_loss_all_epochs = []
     val_loss_all_epochs = []
@@ -263,7 +267,7 @@ def train_model(args, dataset_name):
         model.train()
 
         # ----------------- training -----------------
-        for step, batch in tqdm(enumerate(train_dl), total=len(train_dl), desc='Train Loop'):
+        for step, batch in progress(enumerate(train_dl), total=len(train_dl), desc='Train Loop'):
             # batch 是一个 list，元素为: (input_ids, file_label, line_labels, edge_index, edge_type)
             inputs = [item[0] for item in batch]
             file_labels_batch = [item[1] for item in batch]
@@ -349,7 +353,7 @@ def train_model(args, dataset_name):
             model.eval()
             codebert.eval()
 
-            for step, batch in tqdm(enumerate(valid_dl), total=len(valid_dl), desc='Valid Loop'):
+            for step, batch in progress(enumerate(valid_dl), total=len(valid_dl), desc='Valid Loop'):
                 inputs = [item[0] for item in batch]
                 file_labels_batch = [item[1] for item in batch]
                 line_labels_batch = [item[2] for item in batch]
@@ -412,12 +416,14 @@ def train_model(args, dataset_name):
                 val_loss = mtl(file_loss, line_loss)
                 val_losses.append(val_loss.item())
 
-        val_loss_all_epochs.append(np.mean(val_losses))
+        valid_loss = float(np.mean(val_losses))
+        val_loss_all_epochs.append(valid_loss)
 
         # -------- 文件级 AUC --------
         y_prob = torch.cat(outputs_list)
         y_gt = torch.cat(outputs_labels)
-        valid_auc = roc_auc_score(y_gt.cpu().numpy(), y_prob.cpu().numpy())
+        valid_auc = (float(roc_auc_score(y_gt.numpy(), y_prob.numpy()))
+                     if y_gt.unique().numel() > 1 else float("nan"))
         val_auc_all_epochs.append(valid_auc)
 
         # -------- 行级 Effort@Top20%Recall & Recall@Top20%LOC（按文件平均） --------
@@ -436,14 +442,21 @@ def train_model(args, dataset_name):
         val_recall20loc_all_epochs.append(recall_20_loc)
         val_effort20recall_all_epochs.append(effort_20_recall)
 
-        # -------- 以 Recall@TopK%LOC 为准选择最佳模型 --------
-        if  valid_auc > best:
-            best_model_state = {k: v.detach().cpu() for k, v in model.state_dict().items()}
-            best =  valid_auc
-            best_recall = recall_20_loc
-            best_effort = effort_20_recall
-            best_auc = valid_auc
-            best_epoch = epoch
+        # Keep the earliest minimum of the joint validation loss. Copy the
+        # entire epoch together, including optimizer slots and task weights.
+        if np.isfinite(valid_loss) and valid_loss < best_loss:
+            best_loss = valid_loss
+            checkpoint = {
+                "epoch": epoch,
+                "model_state_dict": {k: v.detach().to("cpu", copy=True)
+                                     for k, v in model.state_dict().items()},
+                "mtl_state_dict": copy.deepcopy(mtl.state_dict()),
+                "optimizer_state_dict": copy.deepcopy(optimizer.state_dict()),
+                "best_valid_loss": best_loss,
+                "best_auc": valid_auc,
+                "best_recall": float(recall_20_loc),
+                "best_effort": float(effort_20_recall),
+            }
 
         print(
             f'Training Epoch {epoch} | '
@@ -460,24 +473,14 @@ def train_model(args, dataset_name):
     # =================== 训练结束后：保存最佳模型到磁盘 ===================
     print('The training step of ' + dataset_name + ' is finished!')
     checkpoint_path = actual_save_model_dir + 'best_model.pth'
-    torch.save(
-        {
-            'epoch': best_epoch,
-            'model_state_dict': best_model_state,
-            'optimizer_state_dict': optimizer.state_dict(),
-            'best_recall': best_recall,
-            'best_effort': best_effort,
-            'best_auc': best_auc
-        },
-        checkpoint_path
-    )
-    print(
-        f'Best model saved to {checkpoint_path} '
-        f'(epoch {best_epoch}, '
-        f'AUC={best_auc:.6f}, '
-        f'Recall@{int(args.metric_topk_loc*100)}%LOC={best_recall:.4f}, '
-        f'Effort@{int(args.metric_target_recall*100)}%Recall={best_effort:.4f})'
-    )
+    if checkpoint is None:
+        raise RuntimeError("No finite validation loss. No checkpoint saved.")
+    torch.save(checkpoint, checkpoint_path)
+    print(f"Best model saved to {checkpoint_path} "
+          f"(epoch {checkpoint['epoch']}, val_loss={best_loss:.6f}, "
+          f"AUC={checkpoint['best_auc']:.6f}, "
+          f"Recall@{int(args.metric_topk_loc*100)}%LOC={checkpoint['best_recall']:.4f}, "
+          f"Effort@{int(args.metric_target_recall*100)}%Recall={checkpoint['best_effort']:.4f})")
 
     # =================== 保存 loss / AUC / 行级指标 记录 ===================
     loss_df = pd.DataFrame()
@@ -507,8 +510,8 @@ def main():
                      help='Bi-GRU hidden size for sequential context')
     arg.add_argument('-gru_num_layers', type=int, default=1,
                      help='Number of Bi-GRU layers')
-    arg.add_argument('-num_relations', type=int, default=2,
-                     help='Number of relations')
+    arg.add_argument('-num_relations', type=int, default=3,
+                     help='Relation slots: 0 reserved, 1 dotted, 2 solid')
     arg.add_argument('-ggnn_layers', type=int, default=1,
                      help='Number of GGNN layers')
     arg.add_argument('-bafn_hidden_dim', type=int, default=512,
@@ -549,8 +552,6 @@ def main():
     arg.add_argument('-cache_dir', type=str, default=None)
     arg.add_argument('-block_size', type=int, default=75)
     arg.add_argument('-do_lower_case', action='store_true')
-    arg.add_argument('--single_relation', action='store_true',
-                 help='Use single-relation GGNN (ignore edge types)')
     args = arg.parse_args()
     args.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 

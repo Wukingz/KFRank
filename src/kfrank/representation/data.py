@@ -67,6 +67,8 @@ def get_code3d_and_label(df, to_lowercase=False, max_sent_length=None):
 
     for filename, group_df in df.groupby('filename'):
         group_df = group_df[group_df['code_line'].ne('')]
+        if group_df.empty:
+            continue
 
         # 文件级标签
         file_label_series = pd.to_numeric(group_df['file-label'], errors='coerce').fillna(0).astype(int)
@@ -100,7 +102,7 @@ def load_graph_for_file(dataset_name, rel, filename, num_nodes):
 
     返回:
         edge_index: (2, E) LongTensor
-        edge_type:  (E,)   LongTensor, 从 0 开始 (0/1 对应 2 种关系)
+        edge_type:  (E,)   LongTensor, 0 reserved for self-loops, 1 dotted, 2 solid
     """
     rel_dir = os.path.join(data_root, "sourcecode", dataset_name, rel)
 
@@ -181,6 +183,8 @@ def get_code3d_label_and_graph(df, dataset_name, rel,
     for filename, group_df in df.groupby('filename'):
         # 去掉空行
         group_df = group_df[group_df['code_line'].ne('')]
+        if group_df.empty:
+            continue
 
         # 文件级标签：假定 file-label 可转为数值 0/1
         file_label_series = pd.to_numeric(group_df['file-label'], errors='coerce').fillna(0).astype(int)
@@ -220,7 +224,7 @@ def get_code3d_label_and_graph(df, dataset_name, rel,
     return code3d, all_file_label, all_line_labels, edge_index_list, edge_type_list
 
 def get_loss_weight(labels, weight_dict):
-    label_list = labels.numpy().squeeze().tolist()
+    label_list = labels.reshape(-1).tolist()
     weight_list = []
     for lab in label_list:
         if lab == 0:
@@ -285,7 +289,7 @@ def compute_line_level_effort_recall_per_file(scores_list,
             continue
 
         # 根据预测分数从大到小排序
-        order = np.argsort(-scores)
+        order = np.argsort(-scores, kind="stable")
         sorted_labels = labels_bin[order]
 
         # ---- 单文件的 Recall@TopK%LOC ----

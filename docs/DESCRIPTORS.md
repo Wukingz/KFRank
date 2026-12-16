@@ -12,7 +12,7 @@ The IDs below start at 1. The UTF-8 CSV dictionaries include a zero-based
 
 1. Group rows by task and file in their recorded order. Use the initial file probability `p`, initial line scores and source text. Keep defect labels separate.
 2. Compute the base risk `b`, code cues, fuzzy risk `q` and mixed score `m` for **every** evaluated line. Normalize `m` within the file to get `r` for file summaries.
-3. Construct F01–F20 for every nonempty file. For the controlled ranking comparison, construct the full L01–L55 vector for rows in files with `p >= 0.5`. The gate uses the initial probability.
+3. Construct F01–F20 for every nonempty file. For the controlled ranking comparison, construct the full L01–L55 vector for rows in files with `p >= 0.5`. For end-to-end inspection, supply these vectors for every file selected by the refined class probability at the same 0.5 threshold. Supplying all files supports both modes.
 4. Apply source-fitted memberships to each matrix. The file models use the file matrix. The utility estimator uses the line matrix. The rank adjustment follows utility estimation.
 
 ### Shared conventions

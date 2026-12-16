@@ -11,7 +11,10 @@ for checkpoint selection and the joint objective.
 risk and rule activations. Input order is normalized base risk, file risk,
 neighborhood risk, lexical complexity, control cue, suspicious cue, non-code
 cue. Each input lies in [0,1]. Normalization and descriptor construction must
-not use target labels.
+not use target labels. To recover the signed effects in Equation (10), pass
+the normalized base scores and returned activations to
+`kfrank.rule_contributions(base, firing)`. Summing the seven effects along
+the last axis and adding the base scores recovers primary fuzzy risk.
 
 The file risk anchor uses quantile3 memberships, balanced logistic regression
 with C=0.03, seed 2001 and blend 0.30. The class anchor uses C=0.10, seed 2002,
@@ -29,7 +32,9 @@ The operation order is retained to reproduce floating-point tie behavior.
 The model adds nonnegative score reinforcement, then sorts all lines; it does
 not exchange a chosen pair. Original row order resolves ties.
 
-The initial file probability defines inference eligibility. Every eligible
+Controlled ranking uses the initial probability gate. The refined gate uses
+the classification anchor for end-to-end inspection. Both use an inclusive
+threshold of 0.5 and the same within-file ranking procedure. Every eligible
 file receives a line ordering before evaluation reads annotations. Separate
 file outputs remain available for all files. Membership states and score
 increments are inspectable quantities, not a complete attribution of the

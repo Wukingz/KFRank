@@ -52,13 +52,33 @@ def test_incomplete_eligible_file_rejected(trained):
     data=inputs();data['line_file_indices'][:]=1
     with pytest.raises(ValueError,match='no line inputs'):trained.predict(data)
 
-def test_serialization_and_cli(trained,tmp_path):
+def test_refined_gate_selects_new_files_and_preserves_shared_ranks(trained, monkeypatch):
+    data = inputs()
+    monkeypatch.setattr(trained.class_anchor, "predict", lambda x, base: np.array([.51, .50]))
+    baseline = trained.predict(data)
+    result = trained.predict(data, gate="refined")
+    np.testing.assert_array_equal(result["line_gate"], [True, True])
+    np.testing.assert_array_equal(result["line_ranks"][:6], baseline["line_ranks"][:6])
+    np.testing.assert_array_equal(sorted(result["line_ranks"][6:]), range(1, 7))
+    monkeypatch.setattr(trained.class_anchor, "predict", lambda x, base: np.array([.49, .50]))
+    result = trained.predict(data, gate="refined")
+    np.testing.assert_array_equal(result["line_gate"], [False, True])
+    assert not result["line_ranks"][:6].any()
+    with pytest.raises(ValueError, match="gate"):
+        trained.predict(data, gate="other")
+    data["line_file_indices"][:] = 0
+    with pytest.raises(ValueError, match="b.java"):
+        trained.predict(data, gate="refined")
+
+@pytest.mark.parametrize("gate", ["initial", "refined"])
+def test_serialization_and_cli(trained,tmp_path,gate):
     model=tmp_path/'model.joblib';datafile=tmp_path/'inputs.npz';output=tmp_path/'output.npz'
     joblib.dump(trained,model);data=inputs();np.savez(datafile,**data)
     script=Path(__file__).resolve().parents[1]/'scripts/run_kfrank.py'
-    subprocess.run([sys.executable,str(script),'predict','--model',str(model),'--inputs',str(datafile),'--output',str(output)],check=True,capture_output=True)
+    options = [] if gate=="initial" else ["--gate",gate]
+    subprocess.run([sys.executable,str(script),'predict','--model',str(model),'--inputs',str(datafile),'--output',str(output),*options],check=True,capture_output=True)
     with np.load(output) as z:
-        expected=trained.predict(data)
+        expected=trained.predict(data,gate=gate)
         for key in expected:np.testing.assert_equal(z[key],expected[key])
 
 def test_rule_endpoints_and_empty_rules():
@@ -72,6 +92,33 @@ def test_rule_endpoints_and_empty_rules():
 def test_stable_ties_and_frozen_order():
     np.testing.assert_array_equal(ordinal_ranks([.5,.5,.3]),[1,2,3])
     np.testing.assert_array_equal(rank_percentile([.5,.5,.3]),[1,.5,0])
+
+def test_signed_rule_decomposition():
+    from kfrank import rule_contributions
+    base = np.array([.78856, .50, .95])
+    risk, activation = primary_fuzzy_risk(base, .754, .90, .80, 0, 0, 0)
+    effects = rule_contributions(base, activation)
+    np.testing.assert_allclose(base + effects.sum(axis=-1), risk)
+    assert effects[0, 0] > 0 and effects[0, 1] < 0
+    assert rule_contributions(.5, np.zeros(7)).sum() == 0
+
+def test_matched_budget_and_tie_breaks(trained, monkeypatch):
+    data = inputs()
+    data["file_base"][:] = [.6, .7]
+    monkeypatch.setattr(trained.class_anchor, "predict", lambda x, base: np.array([.4, .5]))
+    lists = trained.inspection_lists(data, np.ones(12))
+    assert all(len(rows) == 3 for rows in lists.values())
+    np.testing.assert_array_equal(lists["LineCodeGSeq"], [6, 0, 7])
+    assert np.all(lists["refined"] >= 6)
+    data["file_base"][:] = .6
+    lists = trained.inspection_lists(data, np.ones(12))
+    np.testing.assert_array_equal(lists["LineCodeGSeq"], [0, 6, 1])
+    data["line_file_indices"][:] = 0
+    data["line_file_indices"][-1] = 1
+    data["line_numbers"] = np.arange(1, 13)
+    lists = trained.inspection_lists(data, np.ones(12))
+    assert all(len(rows) == 1 for rows in lists.values())
+    np.testing.assert_array_equal(lists["refined"], [11])
 
 def test_config_matches_fitted_model(trained):
     config=json.loads((Path(__file__).resolve().parents[1]/'configs/kfrank_default.json').read_text())

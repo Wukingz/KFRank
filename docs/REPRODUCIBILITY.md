@@ -1,8 +1,8 @@
 # Evidence-stage reproduction
 
-This repository exposes fitting and inference for prepared feature arrays.
-It does not distribute paper checkpoints, data, feature caches or predictions,
-and it does not claim a complete automated raw-data reproduction workflow.
+This repository provides representation training, cross-project prediction,
+and evidence fitting and ranking for prepared arrays. Supply the benchmark
+data, pretrained encoder, and prepared features for your runs.
 
 ## Environment
 
@@ -63,7 +63,12 @@ Exactly these seven fields are accepted:
 - `line_file_indices`: integer [L], indices into file arrays;
 - `line_numbers`: integer [L], source line identity within a file.
 
-Supply all evaluated lines for each file passing the initial probability gate.
+Supply all evaluated lines for each selected file. The default `--gate initial`
+selects files with initial probability >= 0.5. Use `--gate refined` or
+`model.predict(inputs, gate="refined")` for the end-to-end pipeline, which
+thresholds `file_class_probabilities` at 0.5 inclusive. Supplying all files
+covers both gates, including newly selected files. The output `line_gate`
+records the selected set for that run.
 Do not filter using target labels. Input order resolves ties; sort/order rows
 as in the recorded prediction manifest. Negative-gate files may have no line
 rows. Extra fields, including labels, are rejected. The CLI needs a trusted
@@ -81,8 +86,24 @@ risk score; BA/MCC use `file_decisions`. Line metrics use only eligible files
 with at least one annotated defective line. R20 counts defects within
 ceil(0.2*LOC); E20 is the rank of the ceil(0.2*defects)-th defect divided by LOC.
 Average line metrics over files, then tasks within a project, then equally
-across projects. Architecture selection used the development benchmark; do
-not describe it as independent post-selection evaluation.
+across projects. Architecture development and evaluation used the same
+nine-project benchmark. The separate nested analysis tests parameter
+selection with a fixed architecture and fixed contextual predictions.
+
+For Table 5, call `model.inspection_lists(inputs, base_line_scores)` once
+per directed task with **all evaluated lines** in the input arrays. Use the
+raw upstream line scores aligned to the rows of `line_x`. The result maps
+`LineCodeGSeq`, `initial`, and `refined` to zero-based row indices in
+inspection order. Evaluate the returned lists against annotations separately.
+
+The matched-budget comparison orders selected lines by
+ascending one-based rank divided by evaluated file length. Break ties by
+descending initial file probability, then ascending filename. For each task,
+use the smaller of the ceiling of 20% of all evaluated lines and the smallest
+selected line count across pipelines. Count all retained defective lines
+in the denominator. Inspection of nondefective files consumes this budget.
+Average recall across tasks within each target and then across targets.
+Sum detections across tasks, counting each line once per task where reached.
 
 ## Representation inputs
 

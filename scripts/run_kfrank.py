@@ -20,6 +20,8 @@ def main():
     fit.add_argument("--model",type=Path,required=True)
     predict=sub.add_parser("predict",help="Predict from label-free descriptors")
     predict.add_argument("--model",type=Path,required=True,help="Trusted local joblib bundle only")
+    predict.add_argument("--gate", choices=("initial", "refined"), default="initial",
+                         help="Select files by initial probability or refined class probability")
     predict.add_argument("--inputs",type=Path,required=True)
     predict.add_argument("--output",type=Path,required=True)
     args=parser.parse_args()
@@ -34,7 +36,7 @@ def main():
         if args.output.exists():raise FileExistsError(args.output)
         model=joblib.load(args.model)
         if not isinstance(model,KFRank):raise TypeError("Expected an evidence-anchor KFRank model")
-        output=model.predict(arrays(args.inputs))
+        output=model.predict(arrays(args.inputs), gate=args.gate)
         args.output.parent.mkdir(parents=True,exist_ok=True)
         with args.output.open("wb") as f:np.savez_compressed(f,**output)
         print(str(args.output))

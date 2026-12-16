@@ -2,9 +2,8 @@ import os, argparse
 import random
 import numpy as np
 import torch
-from tqdm import tqdm
 from torch.utils.data import Dataset
-from transformers import RobertaConfig, RobertaTokenizer, RobertaModel
+from .train import load_encoder
 from .model import LineCodeGSeq
 from .data import *
 import pandas as pd
@@ -69,33 +68,17 @@ def set_seed(seed=42):
     torch.backends.cudnn.deterministic = True
 
 
-def predict_defective_files_in_releases(args, dataset_name):
+def predict_defective_files_in_releases(args, dataset_name, progress=None):
+    if progress is None:
+        from tqdm import tqdm as progress
     actual_save_model_dir = args.save_model_dir + dataset_name + '/'
 
     train_rel = all_train_releases[dataset_name]
     test_rel = all_eval_releases[dataset_name][1:]
 
     # Load the pre-trained CodeBERT model
-    MODEL_CLASSES = {'roberta': (RobertaConfig, RobertaModel, RobertaTokenizer)}
-    config_class, model_class, tokenizer_class = MODEL_CLASSES[args.model_type]
-    config = config_class.from_pretrained(args.config_name if args.config_name else args.model_name_or_path,
-                                          cache_dir=args.cache_dir if args.cache_dir else None)
-    tokenizer = tokenizer_class.from_pretrained(args.tokenizer_name,
-                                                do_lower_case=args.do_lower_case,
-                                                cache_dir=args.cache_dir if args.cache_dir else None)
-    if args.block_size <= 0:
-        args.block_size = tokenizer.model_max_length
-    args.block_size = min(args.block_size, tokenizer.model_max_length)
+    tokenizer, codebert = load_encoder(args)
 
-    if args.model_name_or_path:
-        codebert = model_class.from_pretrained(args.model_name_or_path,
-                                               from_tf=bool('.ckpt' in args.model_name_or_path),
-                                               config=config,
-                                               cache_dir=args.cache_dir if args.cache_dir else None)
-    else:
-        codebert = model_class(config)
-
-    # 使用 LineCodeGSeq 模型
     model = LineCodeGSeq(
         embed_dim=args.embed_dim,
         ggnn_hidden_dim=args.embed_dim,
@@ -109,7 +92,7 @@ def predict_defective_files_in_releases(args, dataset_name):
     )
 
     # 加载模型检查点
-    checkpoint = torch.load(actual_save_model_dir + 'best_model.pth', map_location=args.device, weights_only=False)
+    checkpoint = torch.load(actual_save_model_dir + 'best_model.pth', map_location=args.device, weights_only=True)
     model.load_state_dict(checkpoint['model_state_dict'])
 
     sig = torch.nn.Sigmoid()
@@ -125,8 +108,10 @@ def predict_defective_files_in_releases(args, dataset_name):
         test_df = get_df(rel)
         row_list = []
 
-        for filename, df in tqdm(test_df.groupby('filename')):
+        for filename, df in progress(test_df.groupby('filename')):
             df = df[df['code_line'].ne('')]
+            if df.empty:
+                continue
 
             file_label = bool(df['file-label'].unique())
             line_label = df['line-label'].tolist()
@@ -149,8 +134,7 @@ def predict_defective_files_in_releases(args, dataset_name):
                 dataset_name=dataset_name,
                 rel=rel,
                 filename=filename,
-                num_nodes=len(code2d),
-                add_self_loop=True
+                num_nodes=len(code2d)
             )
 
             code3d = [code2d]
@@ -173,7 +157,7 @@ def predict_defective_files_in_releases(args, dataset_name):
                 # 模型预测
                 file_logits, line_logits = model([pooled], [edge_index], [edge_type])
                 file_prob = sig(file_logits).item()
-                prediction = bool(round(file_prob))
+                prediction = file_prob >= 0.5
 
                 # 获取行级预测分数
                 line_probs = torch.sigmoid(line_logits[0]).cpu().detach().numpy()
@@ -218,7 +202,7 @@ def main():
 
     arg.add_argument('-embed_dim', type=int, default=768, help='The input dimension of Bi-GRU')
     arg.add_argument('-gru_hidden_dim', type=int, default=384, help='Hidden size of GRU')
-    arg.add_argument('-gru_num_layers', type=int, default=2, help='Number of GRU layers')
+    arg.add_argument('-gru_num_layers', type=int, default=1, help='Number of GRU layers')
     arg.add_argument('-bafn_hidden_dim', type=int, default=512, help='Output dimension of BAFN')
     arg.add_argument('-max_grad_norm', type=int, default=5, help='Max gradient norm')
     arg.add_argument('-use_layer_norm', type=bool, default=True, help='Whether to use layer normalization')
@@ -227,7 +211,7 @@ def main():
 
     # GGNN 相关参数
     arg.add_argument('-num_relations', type=int, default=3, help='Number of relation types in GGNN')
-    arg.add_argument('-ggnn_layers', type=int, default=3, help='Number of GGNN layers')
+    arg.add_argument('-ggnn_layers', type=int, default=1, help='Number of GGNN layers')
     arg.add_argument('-max_train_LOC', type=int, default=1200, help='Maximum lines of code per file')
 
     arg.add_argument('-model_type', type=str, default='roberta', help='The token embedding model')

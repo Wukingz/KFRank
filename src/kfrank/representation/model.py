@@ -27,6 +27,10 @@ class RelGGNNLayer(nn.Module):
     def forward(
         self, h: Tensor, edge_index: Tensor, edge_type: Tensor
     ) -> Tensor:
+        if edge_type.shape != (edge_index.size(1),):
+            raise ValueError("Each directed edge needs exactly one relation ID")
+        if torch.any((edge_type < 0) | (edge_type >= len(self.rel_linears))):
+            raise ValueError("Relation ID outside the configured graph relation slots")
         if edge_index.numel() == 0:
             return h
         src, dst = edge_index

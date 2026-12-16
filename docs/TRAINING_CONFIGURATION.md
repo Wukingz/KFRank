@@ -20,6 +20,15 @@ ID 0 is reserved for self-loops. With these IDs, the
 [relation-indexed layer](../src/kfrank/representation/model.py) requires
 three slots to process both dependence types.
 
+Run `python -m kfrank.representation.train` with prepared releases under
+`KFRANK_DATA_ROOT`. Each epoch records the mean joint loss over validation
+batches. The earliest epoch attaining the lowest finite loss supplies
+`best_model.pth`. The model, learned task weights, optimizer state and metrics
+belong to that epoch. Run `python -m kfrank.representation.predict_cross`
+to load those checkpoints and predict on the other projects' test releases.
+Training and prediction use one Bi-GRU layer, one graph propagation layer,
+and three relation slots. The graph loader preserves the exported labels.
+
 The evidence experiments start from the archived contextual predictions.
 The sections below specify the reference encoder and training parameters.
 
@@ -54,11 +63,11 @@ launch settings and [model definitions](../src/kfrank/representation/model.py).
 
 The [two prediction heads and loss module](../src/kfrank/representation/model.py)
 share a contextual representation. The [reference loss computation](../src/kfrank/representation/train.py)
-uses binary cross-entropy on file logits and positive-weighted binary
+uses class-weighted binary cross-entropy on training file logits and positive-weighted binary
 cross-entropy on valid line logits. The reference line weight is the number
 of negative training lines divided by the number of positive training lines,
 with a fallback of 1 when the training set contains no positive lines.
-Padding contributes no line targets.
+Validation uses unweighted file loss and retains the training positive weight for lines. Padding contributes no line targets.
 
 $$
 \mathcal L_{\mathrm{rep}} =
@@ -83,7 +92,7 @@ sampling or fitting memberships. See the [array and sampling protocol](REPRODUCI
 | Estimator | Two class-balanced logistic regressions | Histogram gradient boosting |
 | Capacity | C = 0.03 and 0.10, liblinear, up to 400 iterations | Up to 100 iterations, 31 leaves, at least 25 rows per leaf |
 | Other settings | Blends 0.30 and 0.50, classification threshold 0.50 | Learning rate 0.06, L2 0.30, validation fraction 0.10, patience 10 |
-| Inference | Initial probability at least 0.50 admits a file to controlled line ranking | Asymmetric rank reinforcement 0.30 |
+| Inference | Initial probability >= 0.50 for controlled ranking, refined class probability >= 0.50 for end-to-end inspection | Asymmetric rank reinforcement 0.30 |
 
 In the supplementary matched experiment, KFRank tested common multipliers
 of 1/3, 1 and 3 for both file C values and boosting limits of 30, 100 and

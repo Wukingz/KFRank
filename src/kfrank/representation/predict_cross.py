@@ -2,9 +2,8 @@ import os, argparse
 import random
 import numpy as np
 import torch
-from tqdm import tqdm
 from torch.utils.data import Dataset, DataLoader
-from transformers import RobertaConfig, RobertaTokenizer, RobertaModel
+from .train import load_encoder
 from .model import LineCodeGSeq
 from .data import *
 import pandas as pd
@@ -78,7 +77,9 @@ def set_seed(seed=42):
     torch.backends.cudnn.deterministic = True
 
 
-def predict_defective_files_in_releases(args, dataset_name, all_eval_rels_cross_projects):
+def predict_defective_files_in_releases(args, dataset_name, all_eval_rels_cross_projects, progress=None):
+    if progress is None:
+        from tqdm import tqdm as progress
     actual_save_model_dir = args.save_model_dir + dataset_name + '/'
     actual_prediction_dir = args.prediction_dir + dataset_name + '/'
 
@@ -91,28 +92,8 @@ def predict_defective_files_in_releases(args, dataset_name, all_eval_rels_cross_
     # ------------------------------------------------------------------
     # Load the pre-trained CodeBERT model
     # ------------------------------------------------------------------
-    MODEL_CLASSES = {'roberta': (RobertaConfig, RobertaModel, RobertaTokenizer)}
-    config_class, model_class, tokenizer_class = MODEL_CLASSES[args.model_type]
-    config = config_class.from_pretrained(args.config_name if args.config_name else args.model_name_or_path,
-                                          cache_dir=args.cache_dir if args.cache_dir else None)
-    tokenizer = tokenizer_class.from_pretrained(args.tokenizer_name,
-                                                do_lower_case=args.do_lower_case,
-                                                cache_dir=args.cache_dir if args.cache_dir else None)
-    if args.block_size <= 0:
-        args.block_size = tokenizer.model_max_length
-    args.block_size = min(args.block_size, tokenizer.model_max_length)
+    tokenizer, codebert = load_encoder(args)
 
-    if args.model_name_or_path:
-        codebert = model_class.from_pretrained(args.model_name_or_path,
-                                               from_tf=bool('.ckpt' in args.model_name_or_path),
-                                               config=config,
-                                               cache_dir=args.cache_dir if args.cache_dir else None)
-    else:
-        codebert = model_class(config)
-
-    # ------------------------------------------------------------------
-    # Load LineCodeGSeq model
-    # ------------------------------------------------------------------
     model = LineCodeGSeq(
         embed_dim=args.embed_dim,
         ggnn_hidden_dim=args.embed_dim,
@@ -131,7 +112,7 @@ def predict_defective_files_in_releases(args, dataset_name, all_eval_rels_cross_
         print(f"Checkpoint not found at {checkpoint_path}, skipping {dataset_name}...")
         return
 
-    checkpoint = torch.load(checkpoint_path, map_location=args.device)
+    checkpoint = torch.load(checkpoint_path, map_location=args.device, weights_only=True)
     model.load_state_dict(checkpoint['model_state_dict'])
 
     sig = torch.nn.Sigmoid()
@@ -152,8 +133,10 @@ def predict_defective_files_in_releases(args, dataset_name, all_eval_rels_cross_
         row_list = []
 
         # 按文件分组处理
-        for filename, df in tqdm(test_df.groupby('filename'), desc=f"Predicting {rel}"):
+        for filename, df in progress(test_df.groupby('filename'), desc=f"Predicting {rel}"):
             df = df[df['code_line'].ne('')]
+            if df.empty:
+                continue
 
             # 提取元数据
             file_label_series = pd.to_numeric(df['file-label'], errors='coerce').fillna(0).astype(int)
@@ -175,13 +158,12 @@ def predict_defective_files_in_releases(args, dataset_name, all_eval_rels_cross_
                 line_number = line_number[:args.max_train_LOC]
                 code = code[:args.max_train_LOC]
 
-            # 加载图结构 (Add Self Loop = True)
+            # Graph files belong to the target release, not the source model.
             edge_index, edge_type = load_graph_for_file(
-                dataset_name=dataset_name,
+                dataset_name=rel.split("-", 1)[0],
                 rel=rel,
                 filename=filename,
-                num_nodes=len(code2d),
-                add_self_loop=True
+                num_nodes=len(code2d)
             )
 
             # 包装成 List 以适配 TextDataset
@@ -218,7 +200,7 @@ def predict_defective_files_in_releases(args, dataset_name, all_eval_rels_cross_
 
                 # 3. 获取结果
                 file_prob = sig(file_logits).item() # scalar
-                prediction = bool(round(file_prob))
+                prediction = file_prob >= 0.5
 
                 # 行级结果：移除 padding (虽然这里是一个文件，没有 padding，但保持逻辑一致)
                 # line_logits shape: (1, num_lines)
@@ -294,7 +276,7 @@ def main():
 
     arg.add_argument('-embed_dim', type=int, default=768, help='The input dimension of Bi-GRU')
     arg.add_argument('-gru_hidden_dim', type=int, default=384, help='Hidden size of GRU')
-    arg.add_argument('-gru_num_layers', type=int, default=2, help='Number of GRU layers')
+    arg.add_argument('-gru_num_layers', type=int, default=1, help='Number of GRU layers')
     arg.add_argument('-bafn_hidden_dim', type=int, default=512, help='Output dimension of BAFN')
     arg.add_argument('-max_grad_norm', type=int, default=5, help='Max gradient norm')
     arg.add_argument('-use_layer_norm', type=bool, default=True, help='Whether to use layer normalization')
@@ -303,7 +285,7 @@ def main():
 
     # GGNN 相关参数 - 必须与训练时保持一致
     arg.add_argument('-num_relations', type=int, default=3, help='Number of relation types in GGNN (default: 3)')
-    arg.add_argument('-ggnn_layers', type=int, default=3, help='Number of GGNN layers')
+    arg.add_argument('-ggnn_layers', type=int, default=1, help='Number of GGNN layers')
     arg.add_argument('-max_train_LOC', type=int, default=1200, help='Maximum lines of code per file')
 
     arg.add_argument('-model_type', type=str, default='roberta', help='The token embedding model')

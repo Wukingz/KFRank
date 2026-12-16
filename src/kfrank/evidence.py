@@ -15,6 +15,20 @@ def _matrix(x, width):
         raise ValueError(f"Expected finite matrix with {width} columns")
     return x
 
+_RULE_WEIGHTS = (1., .70, .65, .85, .55, .45, 1.15)
+_CONSEQUENTS = (.96, .78, .74, .06, .38, .70, .02)
+
+
+def rule_contributions(base, firing):
+    """Signed effects in rule order. Their sum plus base recovers fuzzy risk."""
+    b = np.asarray(base, dtype=float)
+    a = np.asarray(firing, dtype=float)
+    if a.shape != b.shape + (7,):
+        raise ValueError("Expected seven rule activations per base score")
+    weighted = a * _RULE_WEIGHTS
+    return weighted * (_CONSEQUENTS - b[..., None]) / (.60 + weighted.sum(axis=-1, keepdims=True))
+
+
 def primary_fuzzy_risk(base, file_risk, neighborhood, complexity, control,
                        suspicious, noncode):
     """Seven fixed rules on normalized [0,1] inputs; return risk and firings."""
@@ -29,9 +43,8 @@ def primary_fuzzy_risk(base, file_risk, neighborhood, complexity, control,
     firing = np.stack([np.minimum(high(b), high(v)), np.minimum(mid(b), high(n)),
         np.minimum(np.minimum(mid(b), high(c)), h), np.minimum(low(b), low(v)),
         np.minimum(high(b), low(v)), np.minimum(mid(b), s), z], axis=-1)
-    weights = np.array([1., .70, .65, .85, .55, .45, 1.15])
-    consequents = np.array([.96, .78, .74, .06, .38, .70, .02])
-    risk = (.60*b + (firing*weights*consequents).sum(axis=-1))/(.60+(firing*weights).sum(axis=-1))
+    weighted = firing * _RULE_WEIGHTS
+    risk = (.60*b + (weighted*_CONSEQUENTS).sum(axis=-1))/(.60+weighted.sum(axis=-1))
     return risk, firing
 
 @dataclass
@@ -86,8 +99,43 @@ class KFRank:
         self.fit_audit = {"outer_target":self.outer_target,"file":fa,"line":la,"line_seed":seed}
         return self
 
-    def predict(self, inputs):
-        """Predict a release from label-free arrays; ranks=0 means not inspected."""
+    def inspection_lists(self, inputs, base_line_scores):
+        """Table 5 inspection order as row indices for one complete directed task.
+
+        Pass every evaluated line, including lines screened out by both gates.
+        Align the raw upstream scores with the rows of line_x.
+        """
+        initial = self.predict(inputs)
+        refined = self.predict(inputs, gate="refined")
+        owners = initial["line_file_indices"]
+        names = initial["file_names"]
+        base = np.asarray(inputs["file_base"], dtype=float)
+        upstream = np.asarray(base_line_scores, dtype=float)
+        if upstream.shape != owners.shape or not np.isfinite(upstream).all():
+            raise ValueError("Expected one finite upstream score per evaluated line")
+        counts = np.bincount(owners.astype(np.intp), minlength=len(names))
+        if np.any(counts == 0):
+            raise ValueError("Matched budgets require line inputs for all files")
+        upstream_ranks = np.zeros(len(owners), dtype=np.int64)
+        for f in np.flatnonzero(initial["line_gate"]):
+            rows = np.flatnonzero(owners == f)
+            upstream_ranks[rows] = ordinal_ranks(upstream[rows])
+        orders = {"LineCodeGSeq": upstream_ranks, "initial": initial["line_ranks"],
+                  "refined": refined["line_ranks"]}
+        budget = min((len(owners) + 4) // 5, *(np.count_nonzero(r) for r in orders.values()))
+        result = {}
+        for key, ranks in orders.items():
+            rows = np.flatnonzero(ranks)
+            files = owners[rows]
+            depth = ranks[rows] / counts[files]
+            order = np.lexsort((names[files], -base[files], depth))
+            result[key] = rows[order[:budget]]
+        return result
+
+    def predict(self, inputs, *, gate="initial"):
+        """Rank selected files using the initial or refined screening decision."""
+        if gate not in ("initial", "refined"):
+            raise ValueError("gate must be 'initial' or 'refined'")
         expected = {"file_x","file_base","file_names","line_x","fuzzy_scores","line_file_indices","line_numbers"}
         if set(inputs) != expected:
             raise ValueError(f"Prediction schema mismatch; missing={expected-set(inputs)}, unexpected={set(inputs)-expected}")
@@ -111,8 +159,8 @@ class KFRank:
         risks = self.risk_anchor.predict(fx,base); probabilities = self.class_anchor.predict(fx,base)
         rank=np.zeros(len(lx),dtype=np.int64);scores=np.full(len(lx),np.nan)
         utility=np.full(len(lx),np.nan);increment=np.full(len(lx),np.nan)
-        gate=base>=.5
-        for f in np.flatnonzero(gate):
+        selected = (base if gate == "initial" else probabilities) >= .5
+        for f in np.flatnonzero(selected):
             ix=np.flatnonzero(owners==f)
             if not len(ix):raise ValueError(f"Predicted-positive file has no line inputs: {names[f]}")
             if len(set(nums[ix]))!=len(ix):raise ValueError("Duplicate source lines within file")
@@ -123,6 +171,6 @@ class KFRank:
             scores[ix]=.70*r+.30*np.maximum(r,u)
             rank[ix]=ordinal_ranks(scores[ix])
         return {"file_names":names,"file_risk_scores":risks,"file_class_probabilities":probabilities,
-            "file_decisions":probabilities>=.5,"line_gate":gate,"line_numbers":nums,
+            "file_decisions":probabilities>=.5,"line_gate":selected,"line_numbers":nums,
             "line_file_indices":owners,"line_ranks":rank,"line_scores":scores,
             "structural_utility":utility,"reinforcement":increment}
